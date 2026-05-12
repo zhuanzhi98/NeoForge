@@ -1,0 +1,17 @@
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\bin\Release\net8.0\PatchGame.exe
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\bin\Release\net8.0\PatchGame.deps.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\bin\Release\net8.0\PatchGame.runtimeconfig.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\bin\Release\net8.0\PatchGame.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\bin\Release\net8.0\PatchGame.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\bin\Release\net8.0\dnlib.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.csproj.AssemblyReference.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.GeneratedMSBuildEditorConfig.editorconfig
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.AssemblyInfoInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.AssemblyInfo.cs
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.csproj.CoreCompileInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.csproj.Up2Date
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\refint\PatchGame.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\PatchGame.genruntimeconfig.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\PatchGame\obj\Release\net8.0\ref\PatchGame.dll

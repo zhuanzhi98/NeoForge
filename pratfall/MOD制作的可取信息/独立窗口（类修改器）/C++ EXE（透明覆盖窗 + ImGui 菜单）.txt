@@ -1,0 +1,771 @@
+技术路线
+
+对于 Pratfall (Godot 4, 窗口标题 Pratfall)，最实用的方案是 独立透明覆盖窗 (External Overlay)：
+
+
+text
+text
+游戏窗口 (Pratfall)
+    ↓
+你的覆盖窗 (WS_EX_LAYERED + WS_EX_TRANSPARENT)
+    ↓
+ImGui 渲染到覆盖窗上
+    ↓
+玩家看到：游戏画面 + 你的菜单叠加
+
+
+完整代码框架
+
+项目结构
+
+text
+text
+pratfall-mod/
+├── CMakeLists.txt
+├── src/
+│   ├── main.cpp
+│   ├── overlay.h / overlay.cpp      # 透明覆盖窗
+│   ├── imgui_impl.h / .cpp          # ImGui 后端
+│   ├── game_reader.h / .cpp         # 读取游戏状态 (共享内存/命名管道等)
+│   └── mod_menu.h / .cpp            # 你的 mod 菜单逻辑
+├── vendor/
+│   ├── imgui/                        # Dear ImGui 源码
+│   └── wil/                          # Windows Implementation Libraries (可选)
+└── shaders/
+    └── overlay.hlsl                  # D3D11 着色器 (如用 D3D 渲染)
+
+CMakeLists.txt
+
+cmake
+cmake
+cmake_minimum_required(VERSION 3.20)
+project(PratfallMod LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# 找到 Windows SDK
+find_package(directxtk CONFIG QUIET)
+
+add_executable(PratfallMod WIN32
+    src/main.cpp
+    src/overlay.cpp
+    src/imgui_impl.cpp
+    src/game_reader.cpp
+    src/mod_menu.cpp
+    # ImGui 源码
+    vendor/imgui/imgui.cpp
+    vendor/imgui/imgui_draw.cpp
+    vendor/imgui/imgui_tables.cpp
+    vendor/imgui/imgui_widgets.cpp
+    vendor/imgui/imgui_demo.cpp
+    # ImGui Win32 + DX11 后端
+    vendor/imgui/backends/imgui_impl_win32.cpp
+    vendor/imgui/backends/imgui_impl_dx11.cpp
+)
+
+target_include_directories(PratfallMod PRIVATE
+    src/
+    vendor/imgui/
+    vendor/imgui/backends/
+)
+
+target_link_libraries(PratfallMod PRIVATE
+    d3d11.lib
+    dxgi.lib
+    d3dcompiler.lib
+    dwmapi.lib
+    user32.lib
+    gdi32.lib
+)
+
+# 静态链接 CRT
+set_property(TARGET PratfallMod PROPERTY
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+)
+
+src/overlay.h — 覆盖窗核心
+
+cpp
+cpp
+#pragma once
+#include <Windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <string>
+#include <functional>
+
+struct OverlayConfig {
+    const wchar_t* targetWindowTitle = L"Pratfall";
+    const wchar_t* overlayClassName = L"PratfallModOverlay";
+    float opacity = 0.85f;  // 覆盖窗透明度
+};
+
+class Overlay {
+public:
+    bool Initialize(const OverlayConfig& config);
+    void Shutdown();
+    bool Update();  // 返回 false 表示应退出
+
+    // 每帧调用你的 ImGui 渲染
+    using RenderCallback = std::function<void()>;
+    void SetRenderCallback(RenderCallback cb) { m_renderCb = std::move(cb); }
+
+    HWND GetHwnd() const { return m_hwnd; }
+    bool IsTargetRunning() const { return m_targetHwnd != nullptr; }
+
+private:
+    // 查找游戏窗口
+    HWND FindTargetWindow();
+    // 同步覆盖窗位置到游戏窗口
+    void SyncPosition();
+
+    // Win32
+    HWND m_hwnd = nullptr;
+    HWND m_targetHwnd = nullptr;
+    WNDCLASSEXW m_wndClass{};
+    OverlayConfig m_config{};
+
+    // D3D11
+    ID3D11Device* m_device = nullptr;
+    ID3D11DeviceContext* m_ctx = nullptr;
+    IDXGISwapChain* m_swapChain = nullptr;
+    ID3D11RenderTargetView* m_rtv = nullptr;
+
+    RenderCallback m_renderCb;
+
+    bool CreateDevice();
+    void CleanupDevice();
+    void CreateRenderTarget();
+    void CleanupRenderTarget();
+
+    static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
+};
+
+src/overlay.cpp — 覆盖窗实现
+
+cpp
+cpp
+#include "overlay.h"
+#include "imgui.h"
+#include "imgui_impl_win32.h"
+#include "imgui_impl_dx11.h"
+#include <dwmapi.h>
+
+#pragma comment(lib, "dwmapi.lib")
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
+    HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+bool Overlay::Initialize(const OverlayConfig& config) {
+    m_config = config;
+
+    // 1. 注册窗口类
+    m_wndClass = {
+        .cbSize = sizeof(WNDCLASSEXW),
+        .style = CS_HREDRAW | CS_VREDRAW,
+        .lpfnWndProc = WndProc,
+        .hInstance = GetModuleHandleW(nullptr),
+        .hCursor = LoadCursorW(nullptr, IDC_ARROW),
+        .lpszClassName = config.overlayClassName,
+    };
+    RegisterClassExW(&m_wndClass);
+
+    // 2. 创建覆盖窗 (分层 + 透明穿透)
+    m_hwnd = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+        config.overlayClassName,
+        L"Pratfall Mod",
+        WS_POPUP,
+        0, 0, 1920, 1080,
+        nullptr, nullptr, GetModuleHandleW(nullptr), this
+    );
+    if (!m_hwnd) return false;
+
+    // 3. 设置分层窗口属性 (透明度 + 关键色)
+    SetLayeredWindowAttributes(m_hwnd, RGB(0, 0, 0),
+        static_cast<BYTE>(config.opacity * 255), LWA_ALPHA);
+
+    // 4. 创建 D3D11 设备
+    if (!CreateDevice()) return false;
+
+    // 5. 初始化 ImGui
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    // 加载中文字体 (如果需要)
+    // io.Fonts->AddFontFromFileTTF("c:/windows/fonts/msyh.ttc", 18.0f,
+    //     nullptr, io.Fonts->GetGlyphRangesChineseFull());
+
+    ImGui::StyleColorsDark();
+
+    // 自定义样式
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 8.0f;
+    style.FrameRounding = 4.0f;
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.06f, 0.06f, 0.10f, 0.90f);
+
+    ImGui_ImplWin32_Init(m_hwnd);
+    ImGui_ImplDX11_Init(m_device, m_ctx);
+
+    // 6. 设置分层窗口的 DWM 扩展 (允许 D3D 渲染到分层窗口)
+    DWM_BLURBEHIND bb = {
+        .dwFlags = DWM_BB_ENABLE,
+        .fEnable = TRUE,
+    };
+    DwmEnableBlurBehindWindow(m_hwnd, &bb);
+
+    ShowWindow(m_hwnd, SW_SHOW);
+    UpdateWindow(m_hwnd);
+
+    return true;
+}
+
+void Overlay::Shutdown() {
+    ImGui_ImplDX11_Shutdown();
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+    CleanupDevice();
+    if (m_hwnd) { DestroyWindow(m_hwnd); m_hwnd = nullptr; }
+    UnregisterClassW(m_config.overlayClassName, GetModuleHandleW(nullptr));
+}
+
+bool Overlay::Update() {
+    // 处理 Win32 消息
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (msg.message == WM_QUIT) return false;
+    }
+
+    // 查找游戏窗口
+    m_targetHwnd = FindTargetWindow();
+    if (!m_targetHwnd) {
+        // 游戏未运行，可以显示等待界面或隐藏
+        ShowWindow(m_hwnd, SW_HIDE);
+        return true;
+    }
+
+    ShowWindow(m_hwnd, SW_SHOW);
+    SyncPosition();
+
+    // 开始 ImGui 帧
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+
+    // 调用用户的渲染回调
+    if (m_renderCb) m_renderCb();
+
+    // 渲染
+    ImGui::Render();
+    const float clear[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; // 全透明背景
+    m_ctx->OMSetRenderTargets(1, &m_rtv, nullptr);
+    m_ctx->ClearRenderTargetView(m_rtv, clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+
+    m_swapChain->Present(1, 0);
+    return true;
+}
+
+HWND Overlay::FindTargetWindow() {
+    return FindWindowW(nullptr, m_config.targetWindowTitle);
+}
+
+void Overlay::SyncPosition() {
+    if (!m_targetHwnd) return;
+
+    RECT rc;
+    GetWindowRect(m_targetHwnd, &rc);
+
+    int w = rc.right - rc.left;
+    int h = rc.bottom - rc.top;
+
+    // 确保覆盖窗完全覆盖游戏窗口
+    SetWindowPos(m_hwnd, HWND_TOPMOST,
+        rc.left, rc.top, w, h,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    // 让覆盖窗不抢焦点
+    SetForegroundWindow(m_targetHwnd);
+}
+
+bool Overlay::CreateDevice() {
+    DXGI_SWAP_CHAIN_DESC sd = {
+        .BufferDesc = { .Width = 1920, .Height = 1080,
+                        .RefreshRate = { 60, 1 },
+                        .Format = DXGI_FORMAT_R8G8B8A8_UNORM },
+        .SampleDesc = { 1, 0 },
+        .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        .BufferCount = 2,
+        .OutputWindow = m_hwnd,
+        .Windowed = TRUE,
+        .SwapEffect = DXGI_SWAP_EFFECT_DISCARD,
+    };
+
+    D3D_FEATURE_LEVEL featureLevel;
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+        0, nullptr, 0, D3D11_SDK_VERSION,
+        &sd, &m_swapChain, &m_device, &featureLevel, &m_ctx
+    );
+    if (FAILED(hr)) return false;
+
+    CreateRenderTarget();
+    return true;
+}
+
+void Overlay::CreateRenderTarget() {
+    ID3D11Texture2D* pBackBuffer = nullptr;
+    m_swapChain->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer));
+    if (pBackBuffer) {
+        m_device->CreateRenderTargetView(pBackBuffer, nullptr, &m_rtv);
+        pBackBuffer->Release();
+    }
+}
+
+void Overlay::CleanupRenderTarget() {
+    if (m_rtv) { m_rtv->Release(); m_rtv = nullptr; }
+}
+
+void Overlay::CleanupDevice() {
+    CleanupRenderTarget();
+    if (m_swapChain) { m_swapChain->Release(); m_swapChain = nullptr; }
+    if (m_ctx)      { m_ctx->Release(); m_ctx = nullptr; }
+    if (m_device)   { m_device->Release(); m_device = nullptr; }
+}
+
+LRESULT CALLBACK Overlay::WndProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wp, lp))
+        return true;
+
+    // 鼠标消息穿透：只有当 ImGui 想要捕获鼠标时才处理
+    switch (msg) {
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+    case WM_LBUTTONUP:   case WM_RBUTTONUP:   case WM_MBUTTONUP:
+    case WM_MOUSEMOVE:   case WM_MOUSEWHEEL:
+        // 如果 ImGui 正在交互，阻止穿透
+        if (ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)
+            return 0;
+        break;
+    }
+
+    return DefWindowProcW(hWnd, msg, wp, lp);
+}
+
+src/game_reader.h — 游戏状态读取
+
+cpp
+cpp
+#pragma once
+#include <Windows.h>
+#include <string>
+#include <vector>
+#include <cstdint>
+
+// 通过共享内存/命名管道/Socket 与游戏通信
+// Godot C# mod 可以通过 Named Pipe 或 TCP 发送数据
+
+struct GameState {
+    float playerX, playerY, playerZ;
+    float health;
+    float maxHealth;
+    float depth;
+    int   biome;
+    bool  isAlive;
+    int   itemCount;
+    // ... 根据需要扩展
+};
+
+class GameReader {
+public:
+    bool Connect();     // 连接到游戏内 mod 服务端
+    void Disconnect();
+    bool IsConnected() const { return m_connected; }
+
+    // 读取一帧游戏状态
+    bool ReadState(GameState& state);
+
+    // 发送命令到游戏 (如：给物品、传送等)
+    bool SendCommand(const std::string& cmd);
+
+private:
+    HANDLE m_pipe = INVALID_HANDLE_VALUE;  // Named Pipe
+    bool m_connected = false;
+};
+
+src/game_reader.cpp
+
+cpp
+cpp
+#include "game_reader.h"
+#include <format>
+
+bool GameReader::Connect() {
+    // 尝试连接到 Godot 端创建的 Named Pipe
+    m_pipe = CreateFileW(
+        LR"(\\.\pipe\PratfallMod)",
+        GENERIC_READ | GENERIC_WRITE,
+        0, nullptr, OPEN_EXISTING, 0, nullptr
+    );
+
+    if (m_pipe == INVALID_HANDLE_VALUE) {
+        // 游戏可能还没启动 mod 服务
+        return false;
+    }
+
+    m_connected = true;
+    return true;
+}
+
+void GameReader::Disconnect() {
+    if (m_pipe != INVALID_HANDLE_VALUE) {
+        CloseHandle(m_pipe);
+        m_pipe = INVALID_HANDLE_VALUE;
+    }
+    m_connected = false;
+}
+
+bool GameReader::ReadState(GameState& state) {
+    if (!m_connected) return false;
+
+    // 发送请求
+    const char* req = "GET_STATE\n";
+    DWORD written;
+    WriteFile(m_pipe, req, strlen(req), &written, nullptr);
+
+    // 读取响应
+    char buf[4096] = {};
+    DWORD read;
+    if (ReadFile(m_pipe, buf, sizeof(buf) - 1, &read, nullptr) && read > 0) {
+        // 解析 JSON 或二进制数据
+        // 示例: sscanf_s(buf, "%f,%f,%f,%f,%f",
+        //     &state.playerX, &state.playerY, &state.playerZ,
+        //     &state.health, &state.depth);
+        return true;
+    }
+    return false;
+}
+
+bool GameReader::SendCommand(const std::string& cmd) {
+    if (!m_connected) return false;
+    DWORD written;
+    return WriteFile(m_pipe, cmd.c_str(), cmd.size(), &written, nullptr);
+}
+
+src/mod_menu.h — Mod 菜单界面
+
+cpp
+cpp
+#pragma once
+#include "game_reader.h"
+
+class ModMenu {
+public:
+    void Initialize();
+    void Render(GameReader& reader);
+
+private:
+    bool m_showWindow = true;
+    bool m_showDebug = false;
+    bool m_showItems = false;
+
+    // 菜单状态
+    GameState m_lastState{};
+
+    void RenderMainTab(GameReader& reader);
+    void RenderDebugTab(GameReader& reader);
+    void RenderItemsTab(GameReader& reader);
+    void RenderStyleEditor();
+};
+
+src/mod_menu.cpp — 菜单实现
+
+cpp
+cpp
+#include "mod_menu.h"
+#include "imgui.h"
+#include <format>
+
+void ModMenu::Initialize() {
+    // 初始化
+}
+
+void ModMenu::Render(GameReader& reader) {
+    if (!m_showWindow) return;
+
+    // 快捷键切换显示
+    if (GetAsyncKeyState(VK_INSERT) & 1)
+        m_showWindow = !m_showWindow;
+
+    ImGui::SetNextWindowSize(ImVec2(500, 400), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Pratfall Mod Menu", &m_showWindow,
+            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_MenuBar)) {
+        ImGui::End();
+        return;
+    }
+
+    // 菜单栏
+    if (ImGui::BeginMenuBar()) {
+        if (ImGui::MenuItem("Debug"))   m_showDebug = !m_showDebug;
+        if (ImGui::MenuItem("Items"))   m_showItems = !m_showItems;
+        if (ImGui::MenuItem("Style"))   ImGui::OpenPopup("Style Editor");
+        ImGui::EndMenuBar();
+    }
+
+    // 状态指示
+    if (reader.IsConnected()) {
+        ImGui::TextColored(ImVec4(0, 1, 0, 1), "● Connected to Pratfall");
+    } else {
+        ImGui::TextColored(ImVec4(1, 0, 0, 1), "● Disconnected");
+        if (ImGui::Button("Reconnect"))
+            reader.Connect();
+    }
+
+    ImGui::Separator();
+
+    // Tab 标签页
+    if (ImGui::BeginTabBar("MainTabs")) {
+        if (ImGui::BeginTabItem("Overview")) {
+            RenderMainTab(reader);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Debug")) {
+            RenderDebugTab(reader);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Items")) {
+            RenderItemsTab(reader);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+
+    ImGui::End();
+}
+
+void ModMenu::RenderMainTab(GameReader& reader) {
+    // 实时状态显示
+    GameState st{};
+    if (reader.ReadState(st)) {
+        m_lastState = st;
+    }
+
+    ImGui::Text("Player Position: %.1f, %.1f, %.1f",
+        m_lastState.playerX, m_lastState.playerY, m_lastState.playerZ);
+    ImGui::Text("Health: %.0f / %.0f", m_lastState.health, m_lastState.maxHealth);
+    ImGui::Text("Depth: %.1f", m_lastState.depth);
+    ImGui::Text("Biome: %d", m_lastState.biome);
+
+    ImGui::Separator();
+
+    // 快捷操作按钮
+    if (ImGui::Button("Teleport to Surface")) {
+        reader.SendCommand("tp surface");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Full Heal")) {
+        reader.SendCommand("heal full");
+    }
+
+    if (ImGui::Button("Spawn Dog")) {
+        reader.SendCommand("spawn dog");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear Enemies")) {
+        reader.SendCommand("clear enemies");
+    }
+}
+
+void ModMenu::RenderDebugTab(GameReader& reader) {
+    ImGui::Checkbox("Show FPS", &m_showDebug);
+
+    static float speed = 1.0f;
+    if (ImGui::SliderFloat("Speed Multiplier", &speed, 0.1f, 5.0f)) {
+        reader.SendCommand(std::format("set speed {}", speed));
+    }
+
+    static float gravity = 1.0f;
+    if (ImGui::SliderFloat("Gravity Scale", &gravity, 0.0f, 3.0f)) {
+        reader.SendCommand(std::format("set gravity {}", gravity));
+    }
+
+    if (ImGui::Button("Toggle God Mode")) {
+        reader.SendCommand("toggle godmode");
+    }
+    if (ImGui::Button("Toggle Free Fly Camera")) {
+        reader.SendCommand("toggle flycamera");
+    }
+}
+
+void ModMenu::RenderItemsTab(GameReader& reader) {
+    static const char* items[] = {
+        "BeamBlaster", "FlareGun", "DrillLauncher", "FoamCannon",
+        "Megaphone", "Grenade", "Bomb", "TimeBomb", "HealthPotion",
+        "LongRangeWarp", "ZiplineLauncher", "Extractor",
+    };
+
+    static int selected = 0;
+    ImGui::ListBox("Items", &selected, items, IM_ARRAYSIZE(items));
+
+    if (ImGui::Button("Give Selected Item")) {
+        reader.SendCommand(std::format("give {}", items[selected]));
+    }
+}
+
+src/main.cpp — 入口
+
+cpp
+cpp
+#include "overlay.h"
+#include "game_reader.h"
+#include "mod_menu.h"
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
+    // 1. 初始化覆盖窗
+    Overlay overlay;
+    OverlayConfig cfg;
+    cfg.targetWindowTitle = L"Pratfall";
+    cfg.opacity = 0.9f;
+
+    if (!overlay.Initialize(cfg)) {
+        MessageBoxW(nullptr, L"Failed to create overlay", L"Error", MB_OK);
+        return 1;
+    }
+
+    // 2. 初始化游戏读取器
+    GameReader reader;
+    reader.Connect();  // 尝试连接，失败也没关系
+
+    // 3. 初始化 Mod 菜单
+    ModMenu menu;
+    menu.Initialize();
+
+    // 4. 设置渲染回调
+    overlay.SetRenderCallback([&]() {
+        menu.Render(reader);
+    });
+
+    // 5. 主循环
+    while (overlay.Update()) {
+        // 自动重连
+        if (!reader.IsConnected()) {
+            static int reconnectTimer = 0;
+            if (++reconnectTimer > 300) {  // ~5秒重试一次
+                reader.Connect();
+                reconnectTimer = 0;
+            }
+        }
+    }
+
+    // 6. 清理
+    reader.Disconnect();
+    overlay.Shutdown();
+    return 0;
+}
+
+
+游戏端配合 (Godot C# 端)
+
+要在 Pratfall 中暴露数据给外部 mod，需要在游戏端添加一个 Named Pipe 服务：
+
+
+csharp
+csharp
+// ModBridgeServer.cs — 添加到 Godot 项目
+using Godot;
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Threading;
+
+public partial class ModBridgeServer : Node
+{
+    private NamedPipeServerStream _pipe;
+    private Thread _thread;
+    private volatile bool _running;
+
+    public override void _Ready()
+    {
+        _running = true;
+        _thread = new Thread(ListenLoop) { IsBackground = true };
+        _thread.Start();
+    }
+
+    private void ListenLoop()
+    {
+        while (_running)
+        {
+            _pipe = new NamedPipeServerStream(
+                "PratfallMod", PipeDirection.InOut, 1,
+                PipeTransmissionMode.Message);
+
+            _pipe.WaitForConnection();
+
+            var buffer = new byte[4096];
+            while (_running && _pipe.IsConnected)
+            {
+                int read = _pipe.Read(buffer, 0, buffer.Length);
+                if (read <= 0) break;
+
+                string cmd = Encoding.UTF8.GetString(buffer, 0, read).Trim();
+                string response = ProcessCommand(cmd);
+
+                byte[] resp = Encoding.UTF8.GetBytes(response);
+                _pipe.Write(resp, 0, resp.Length);
+            }
+
+            _pipe.Dispose();
+        }
+    }
+
+    private string ProcessCommand(string cmd)
+    {
+        // 在主线程执行游戏逻辑
+        return cmd switch
+        {
+            "GET_STATE" => GetPlayerStateJson(),
+            var c when c.StartsWith("give ") => GiveItem(c[5..]),
+            var c when c.StartsWith("tp ") => Teleport(c[3..]),
+            var c when c.StartsWith("set ") => SetParam(c[4..]),
+            "heal full" => HealPlayer(),
+            "toggle godmode" => ToggleGodMode(),
+            _ => "UNKNOWN_CMD"
+        };
+    }
+
+    private string GetPlayerStateJson()
+    {
+        // 从游戏获取玩家状态，序列化为 JSON
+        // 需要通过 CallDeferred 回到主线程
+        return "{}"; // 实现省略
+    }
+
+    public override void _ExitTree()
+    {
+        _running = false;
+        _pipe?.Dispose();
+    }
+}
+
+然后在 Godot 的自动加载 (Autoload) 中添加这个节点。
+
+
+关键技术点
+
+问题	解决方案
+覆盖窗不抢焦点	WS_EX_TRANSPARENT + SetForegroundWindow(游戏HWND)
+鼠标穿透	检查 ImGui::GetIO().WantCaptureMouse，不想要时 DefWindowProc
+窗口同步	每帧 GetWindowRect + SetWindowPos 同步位置
+D3D11 到分层窗口	DwmEnableBlurBehindWindow + 全透明 ClearColor
+游戏通信	Named Pipe (低延迟) 或 TCP Socket
+Insert 键切换	GetAsyncKeyState(VK_INSERT) & 1
+自动重连	定时尝试 Connect()
+
+这个架构是模块化的——game_reader 负责通信，mod_menu 负责 UI，overlay 负责窗口，各部分独立可替换。

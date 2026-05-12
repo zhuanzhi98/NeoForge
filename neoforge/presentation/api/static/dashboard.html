@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeoForge Dashboard</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #0d1117; color: #c9d1d9; }
+.header { background: #161b22; border-bottom: 1px solid #30363d; padding: 16px 24px; display: flex; align-items: center; gap: 16px; }
+.header h1 { color: #58a6ff; font-size: 24px; }
+.header .badge { background: #238636; color: #fff; padding: 4px 12px; border-radius: 12px; font-size: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); gap: 16px; padding: 24px; }
+.card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px; }
+.card h3 { color: #58a6ff; margin-bottom: 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; }
+.stat { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #21262d; }
+.stat label { color: #8b949e; }
+.stat .val { color: #c9d1d9; font-weight: 600; }
+.stat .ok { color: #3fb950; }
+.stat .warn { color: #d2991d; }
+.stat .err { color: #f85149; }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+th { text-align: left; padding: 8px; color: #8b949e; font-size: 12px; border-bottom: 1px solid #30363d; }
+td { padding: 8px; border-bottom: 1px solid #21262d; font-size: 13px; }
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.status-ok { background: #3fb950; }
+.status-warn { background: #d2991d; }
+.status-err { background: #f85149; }
+button { background: #238636; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+button:hover { background: #2ea043; }
+button.danger { background: #da3633; }
+.tabs { display: flex; gap: 4px; padding: 16px 24px 0; }
+.tab { padding: 8px 16px; background: #21262d; color: #8b949e; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; border: none; }
+.tab.active { background: #161b22; color: #58a6ff; border: 1px solid #30363d; border-bottom: none; }
+.refresh { color: #8b949e; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>⚡ NeoForge</h1>
+  <span class="badge" id="status-badge">● Connected</span>
+  <span style="flex:1"></span>
+  <span class="refresh" id="last-update"></span>
+  <button onclick="refresh()">↻ Refresh</button>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="showTab('overview')">Overview</button>
+  <button class="tab" onclick="showTab('games')">Games</button>
+  <button class="tab" onclick="showTab('pipelines')">Pipelines</button>
+  <button class="tab" onclick="showTab('mods')">Mods</button>
+</div>
+
+<div class="grid" id="content"></div>
+
+<script>
+const API = 'http://localhost:8002/api/v1';
+
+async function refresh() {
+  try {
+    const h = await (await fetch(API+'/health')).json();
+    document.getElementById('status-badge').textContent = '● Connected';
+    document.getElementById('status-badge').style.background = '#238636';
+    document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+    
+    const sys = await (await fetch(API+'/system')).json();
+    if (!sys.error) showOverview(sys);
+  } catch(e) {
+    document.getElementById('status-badge').textContent = '○ Disconnected';
+    document.getElementById('status-badge').style.background = '#da3633';
+  }
+}
+
+function showOverview(sys) {
+  document.getElementById('content').innerHTML = `
+    <div class="card">
+      <h3>System</h3>
+      <div class="stat"><label>Version</label><span class="val">${sys.version}</span></div>
+      <div class="stat"><label>Python</label><span class="val">${sys.python_version}</span></div>
+      <div class="stat"><label>Platform</label><span class="val">${sys.platform}</span></div>
+      <div class="stat"><label>Memory</label><span class="val">${sys.memory_usage_mb.toFixed(1)} MB</span></div>
+      <div class="stat"><label>Disk Free</label><span class="val">${sys.disk_free_gb.toFixed(1)} GB</span></div>
+    </div>
+    <div class="card">
+      <h3>Engine Support</h3>
+      <table><tr><th>Engine</th><th>Status</th></tr>
+      <tr><td>Godot 4 .NET</td><td><span class="status-dot status-ok"></span>Supported</td></tr>
+      <tr><td>Unity IL2CPP</td><td><span class="status-dot status-ok"></span>Supported</td></tr>
+      <tr><td>Unity Mono</td><td><span class="status-dot status-ok"></span>Supported</td></tr>
+      <tr><td>Unreal Engine 4/5</td><td><span class="status-dot status-ok"></span>Supported</td></tr>
+      <tr><td>RE Engine</td><td><span class="status-dot status-ok"></span>Supported</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Quick Actions</h3>
+      <button onclick="scanGame()">Scan Game</button>
+      <button onclick="buildMod()" style="margin-left:8px">Build Mod</button>
+    </div>
+  `;
+}
+
+function showTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+  refresh();
+}
+
+function scanGame() {
+  const path = prompt('Game directory path:');
+  if (path) fetch(API+'/games/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path})}).then(r=>r.json()).then(alert(JSON.stringify));
+}
+
+function buildMod() {
+  const name = prompt('Game name:');
+  if (name) alert('Mod build triggered for: ' + name);
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

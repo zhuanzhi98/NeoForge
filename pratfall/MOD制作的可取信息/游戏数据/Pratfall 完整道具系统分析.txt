@@ -1,0 +1,242 @@
+道具架构
+
+游戏使用 Interactable 组件系统：
+
+每个道具是一个 Godot Node，挂载 InteractableComponent
+玩家有 5 个快捷栏槽位（item_select_1 ~ item_select_3 + 前后切换）+ 双手槽位（LeftHand / RightHand）
+操作：Use / Eat (hold)、Throw (hold)、Drop / Throw (hold)、Catch (hold)
+道具可埋在地下（需挖掘出土 EnableInteractableOnDugOut）
+有投掷物理系统：ThrowPower、ThrowStrength、ThrowPowerPerSecondHeld（蓄力投掷）
+
+
+🍖 食物类 (Food) — ID 200~206
+
+ID	道具名	说明
+200	Ham（火腿）	基础食物，恢复生命值
+201	Canned Tuna（金枪鱼罐头）	食物
+202	Milk（牛奶）	食物
+203	Freeze Pop（冰棒）	特殊食物，有专门统计 ID_STATS_EAT_FREEZE_POP
+204	Grape Juice（葡萄汁）	特殊食物，有专门统计 ID_STATS_EAT_GRAPE_JUICE
+205	Deep Dish Pizza（深盘披萨）	高级食物
+206	Squeakers（吱吱鼠）	食物
+
+食物机制：
+
+FoodValue — 每种食物的恢复量
+MaxFoodValue — 食物条上限
+FoodConsumptionPerSecond — 食物消耗速率（饥饿系统）
+HungrySoundThreshold — 饥饿音效触发阈值
+EatCooldown / EatDelay / EatRadius — 进食冷却/延迟/范围
+HealthDrain 模式下食物消耗更快
+食物可被禁用：DisableAllFood、Active Food 精细控制
+
+
+🧪 魔法豆 / 消耗投掷物 (Consumables) — ID 300~313
+
+ID	道具名	类型	说明
+300	Dingus	基础物品	游戏中基础可交互物
+301	Arch Bean（拱形豆）	魔法豆	生成地形拱门
+302	Trine Bean（三角豆）	魔法豆	生成三角形地形
+303	Sprout Pod（发芽荚）	魔法豆	生成植物/地形
+304	Foam Jar（泡沫罐）	投掷物	生成泡沫材质（缓冲垫，floor_foam），有统计 ID_STATS_FALL_ONTO_FOAM
+305	Cheese Bomb（奶酪炸弹）	投掷物	生成奶酪材质（floor_cheese），有统计 ID_STATS_CHEESE_STRINGS
+306	Cloud Bomb（云朵炸弹）	投掷物	生成云材质（floor_cloud）
+308	Bomb（炸弹）	投掷物	标准爆炸物，ExplosionDamage + ExplosionRadius
+309	Beach Bomb（沙滩炸弹）	投掷物	变体炸弹
+310	Boom Stick（爆竹）	投掷物	爆炸物变体
+311	Time Bomb（定时炸弹）	投掷物	延迟爆炸，DetonationDamage + StartDetonation
+312	Pop Frog（弹跳蛙）	投掷物	弹跳型爆炸物，BounceSound + MaxBounceCount
+313	Long Range Warp（远程传送）	功能道具	传送效果，RequestTeleport、EventIdRequestStartTeleportEffect
+
+
+🔫 武器 / 发射器类 (Weapons/Launchers) — ID 314~320
+
+ID	道具名	说明
+314	Extractor（提取器）	ExtractorChunkScene，提取地形块，EventIdTriggerExtractor
+315	Megaphone（扩音器）	语音放大，MegaphoneMaxDb/MaxDistance/VolumeDb，AudioBus 独立
+316	Flare Gun（信号枪）	发射信号弹，FlareScene/FlareLightColor/FlareMaterial/FlareRecoverySeconds
+317	Drill Launcher（钻头发射器）	发射钻头，DrillScene/DrillSpeed/DrillDamage/DrillDistance/DrillDuration/DrillRadius
+318	Foam Cannon（泡沫炮）	发射泡沫，FoamMaterialId，创造缓冲地形
+319	Beam Blaster（光束枪）	ShootBeam/BeamDelay/BeamLifetime/LaserBeamOrigin，EventIdLaserBeamSpawn
+320	Zipline Launcher（滑索发射器）	创建滑索，ZiplineScene/ZiplineAudioPlayer，StartZipline/StopZipline
+
+
+⛏️ 常驻工具 (Permanent Tools)
+
+工具	槽位	说明
+Pickaxe（镐）	PickaxeSlot	核心挖掘工具，Pickaxe Strength/Pickaxe Range/PickaxeDrag，可挖地形 + 攻击，HandlePickaxeHit，High Speed Pickaxe 模式
+Horn（号角）	HornSlot	特殊工具，SetHoldingPickaxeOrHorn
+Glowstick（发光棒）	扔出	照明工具，Glowstick Light Intensity，可被禁用 DisableGlowsticks
+Flare（信号弹）	扔出	照明 + 标记，MaxFlares/CurrentFlares/FlareRecoverySeconds，throw_flare 操作
+
+
+🎩 皇冠 (Crown)
+
+CrownScene / CrownVisual / CrownHolder
+有真假皇冠系统：FakeCrown / FakeCrownHolder / FakeCrownVisual
+拾取/掉落有独立音效：PickupLocalCrownSound / DropLocalCrownSound
+皇冠持有者可见性：UpdateCrownVisibility
+
+
+🧱 材质系统 (Materials) — ID 400~416
+
+可放置/替换地形的材质：
+
+
+ID	材质名	物理特性
+400	Stone（石头）	基础固体
+401	Crystals（水晶）	装饰性
+402	Rock Hard（硬岩）	高强度
+403	Rock Soft（软岩）	可挖掘
+404	Ice（冰）	滑面
+405	Foam（泡沫）	缓冲，减少跌落伤害
+406	Rubber（橡胶）	弹跳表面
+407	Bridge（桥梁）	GenerateBridge，BridgeRadius
+408	Lava（岩浆）	持续伤害，Disable Damage From Lava
+409	Obsidian（黑曜石）	极硬材质
+410	Tasty（美味）	食物材质？
+411	Explosive（爆炸物）	接触爆炸
+412	Snow（雪）	冰系变体
+413	Clouds（云）	轻质漂浮
+414	Carpet（地毯）	装饰性
+415	Ice Hard（硬冰）	高强度冰面
+416	Rock Ash（灰岩）	火山岩材质
+
+材质操作：ChangeMaterialAt、Swap Materials（自定义模式）、MaterialOperation
+
+
+
+🐍 敌人 / 生物
+
+敌人	说明
+Bat（蝙蝠）	3 种变体：Bonk Bat（撞击）、Boom Bat（爆炸）、Bite Bat（咬人），BatEatComponent/BatKickComponent/BatExplodeComponent
+Goblin（哥布林）	GoblinScene/GoblinSpawnDepth/GoblinRespawnDepth，击杀有统计 Killed a goblin!
+Worm（蠕虫）	WormScene/WormSpawnChance/WormAppearInterval/WormCooldown，有虫洞动画 WormHoleScene
+Chameleon（变色龙）	ChameleonMaterialId，有卡住统计 StatsRuntimeBehavior_StuckChameleon
+
+
+🌿 植物
+
+ID	植物名	说明
+105	Cucumber（黄瓜）	可收获植物
+106	Wild Mint（薄荷）	可收获植物
+107	Splash Berry（浆果）	可收获植物
+
+harvestable_health / harvestable_revive — 收获型植物可回血或复活
+Clod Chance — 植物生成土块的概率
+
+
+⚠️ 陷阱 / 危险物
+
+ID	名称	说明
+101	Mine Trap（地雷）	BuriedMineComponent，接触爆炸
+102	Digging Trap（挖掘陷阱）	DiggingMineComponent，挖掘时触发
+103	Bonk Shroom（毒蘑菇）	接触造成效果
+104	Lava Bubble（岩浆泡）	从岩浆中升起，WaterBubbleComponent
+—	Drill Trap（钻头陷阱）	地面钻出的陷阱
+—	Spike（尖刺）	GenerateSpike/SpikeDelay/SpikeLength/SpikeRadius
+
+
+🏥 功能性道具
+
+道具	说明
+Hydrant（消防栓）	检查点/复活点，CheckpointAtHydrant，Hydrant Retries 重试次数
+Idol（偶像）	复活/检查点生成物，Revive/Checkpoint Idol Amount
+Revive Statue（复活雕像）	IndirectRevive，间接复活队友
+Health Potion（健康药水）	InteractableHealthPotionComponent，HealAmount/HealFull
+Treasure Chest（宝箱）	InteractableTreasureChestComponent，OpenChestInteractable
+Teleporter（传送器）	InteractableTeleporterComponent，RequestTeleport
+Camera（相机）	InteractableCameraComponent，拍照功能 TakePhotoAsync
+
+
+🎯 特殊效果道具
+
+道具	效果
+Freeze Boot（冰冻靴）	InteractableActivateFreezeBootComponent，冻结效果
+Gravity Modifier（重力修改器）	InteractableGravityModifierComponent，改变重力
+Set Unconscious（致晕）	InteractableSetUnconsciousComponent，使目标昏迷
+Food Voice Modifier（食物变声器）	InteractableFoodVoiceModifierComponent，改变语音效果
+Show Invite Overlay（邀请覆盖层）	InteractableShowInviteOverlayComponent，打开 Steam 邀请
+Character Editor（角色编辑器）	InteractableShowCharacterEditorComponent，打开外观编辑
+Game Customizer（游戏自定义）	InteractableShowGameCustomizerComponent，打开自定义设置
+Unlock Dog Ball Achievement（解锁狗球成就）	InteractableUnlockDogBallAchievementComponent
+
+
+🔧 道具交互组件
+
+每个道具可挂载的附加组件：
+
+
+组件	功能
+InteractableBounceComponent	弹跳行为
+InteractableSpinComponent	旋转行为
+InteractableExplosionComponent	爆炸效果
+InteractableGravityComponent	重力影响
+InteractableParticleComponent	粒子效果
+InteractableAudioPlayerComponent	音效播放
+InteractableScaleCurveComponent	缩放动画曲线
+InteractableEmissionEnergyCurveComponent	发光强度曲线
+InteractableNodeVisibilityComponent	可见性控制
+InteractableColliderTrackingComponent	碰撞追踪
+InteractableChameleonBranchComponent	变色龙分支交互
+StickyComponent	粘性（OnlyStickyAfterThrow）
+LifetimeComponent	生命期控制
+GenerateBlobOnContactComponent	接触生成 Blob
+GenerateSpikeOnBounceComponent	弹跳生成尖刺
+GenerateBridgeTrajectoryComponent	轨迹生成桥梁
+InverseExplosionSnakeComponent	反向爆炸蛇
+SpawnMeshOnBounceComponent	弹跳生成网格
+RandomWeightedScene / RandomWeightedDropPool	随机加权掉落池
+
+📊 道具 ID 完整枚举
+
+从二进制中提取的完整枚举：
+
+
+None = 0
+
+// 生物群系参数 (1~29)
+BiomeLength=1, Reverse=2, LowGravity=3, CheckpointAtHydrant=4,
+DisableDirectRevive=5, DisableHydrantRevive=6, ExplosionRadius=7,
+ExplosionDamage=8, SingleBiome=9, FixedSeed=10, FallDamage=11,
+FallRagdoll=12, HighSpeedPickaxe=13, DiggingStrength=14,
+PackageSpawnRate=15, SnackBoxSpawnRate=16, ReviveSpawnRate=17,
+InfiniteAmmo=18, WormSpawnFrequency=19, BatKickSpawnFrequency=20,
+BatBombSpawnFrequency=21, BatEatSpawnFrequency=22, HealthDrain=23,
+DisableRagdollWhenHitByItems=24, DisableJump=25, DisableGlowsticks=26,
+DisablePickaxe=27, UseFixedSeed=28, SelectedPreset=29
+
+// 陷阱/危险 (101~104)
+HazardMine=101, HazardDiggingTrap=102, HazardBonkShroom=103,
+HazardLavaBubble=104
+
+// 植物 (105~107)
+PlantCucumber=105, PlantWildMint=106, PlantSplashberry=107
+
+// 食物 (200~206)
+ItemFoodHam=200, ItemFoodCannedTuna=201, ItemFoodMilk=202,
+ItemFoodFreezePop=203, ItemFoodGrapeJuice=204,
+ItemFoodDeepDishPizza=205, ItemFoodSqueakers=206
+
+// 消耗品/投掷物 (300~320)
+ItemDingus=300, ItemArchBean=301, ItemTrineBean=302,
+ItemSproutPod=303, ItemFoamJar=304, ItemCheeseBomb=305,
+ItemCloudBomb=306, (307=missing), ItemBomb=308,
+ItemBeachBomb=309, ItemBoomStick=310, ItemTimeBomb=311,
+ItemPopFrog=312, ItemLongRangeWarp=313, ItemExtractor=314,
+ItemMegaphone=315, ItemFlareGun=316, ItemDrillLauncher=317,
+ItemFoamCannon=318, ItemBeamBlaster=319, ItemZiplineLauncher=320
+
+// 材质 (400~416)
+MaterialStone=400, MaterialCrystals=401, MaterialRockHard=402,
+MaterialRockSoft=403, MaterialIce=404, MaterialFoam=405,
+MaterialRubber=406, MaterialBridge=407, MaterialLava=408,
+MaterialObsidian=409, MaterialTasty=410, MaterialExplosive=411,
+MaterialSnow=412, MaterialClouds=413, MaterialCarpet=414,
+MaterialIceHard=415, MaterialRockAsh=416
+
+注意 ID 307 缺失 — 可能是被移除的道具或预留位。
+
+
+
+总计：7 类食物 + 14 种消耗品/投掷物 + 7 种发射器/武器 + 4 种常驻工具 + 17 种材质 + 6 种陷阱 + 3 种植物 + 4 种敌人 + 10+ 种功能道具 + 20+ 种交互组件 — 这是一个非常丰富的物理沙盒合作游戏。

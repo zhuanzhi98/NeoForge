@@ -1,0 +1,22 @@
+# Pratfall Mod Loader
+# ================
+
+# Build output
+build/
+*.nupkg
+
+# IDE
+.vs/
+*.user
+*.suo
+*.sln.docstates
+
+# OS
+Thumbs.db
+.DS_Store
+
+# NuGet
+packages/
+
+# Logs
+*.log

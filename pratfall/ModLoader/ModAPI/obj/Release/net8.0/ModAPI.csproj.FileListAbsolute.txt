@@ -1,0 +1,12 @@
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\bin\Release\net8.0\PratfallModAPI.deps.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\bin\Release\net8.0\PratfallModAPI.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\bin\Release\net8.0\PratfallModAPI.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\ModAPI.csproj.AssemblyReference.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\ModAPI.GeneratedMSBuildEditorConfig.editorconfig
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\ModAPI.AssemblyInfoInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\ModAPI.AssemblyInfo.cs
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\ModAPI.csproj.CoreCompileInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\PratfallModAPI.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\refint\PratfallModAPI.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\PratfallModAPI.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\ModAPI\obj\Release\net8.0\ref\PratfallModAPI.dll

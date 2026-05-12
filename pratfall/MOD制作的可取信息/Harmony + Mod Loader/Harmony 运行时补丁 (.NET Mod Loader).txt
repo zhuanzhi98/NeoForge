@@ -1,0 +1,398 @@
+推荐方案：Harmony 运行时补丁 (.NET Mod Loader)
+
+为什么最合适：
+
+
+Pratfall 是 Godot 4 C# 游戏，.NET 8 自包含部署。这意味着所有游戏逻辑都是托管代码 (managed code)，可以通过 .NET 反射和 Harmony 库在运行时修改任何方法的行为，不需要修改游戏文件，不需要注入 DLL，不需要重新编译引擎。
+
+
+这是目前 Godot C# 游戏最成熟的 mod 方案，类似 Unity 游戏用 BepInEx。
+
+
+工作原理
+
+text
+text
+游戏启动 → Mod Loader 加载 → Harmony Patch 所有目标方法 → 游戏正常运行但行为被修改
+
+text
+text
+Pratfall.exe 启动
+    ↓
+ModLoader (独立 EXE 或 preload)
+    ↓ 加载 mods/ 文件夹下的 DLL
+    ↓ 对 Pratfall.dll 中的方法应用 Harmony 补丁
+    ↓
+游戏运行，被 patch 的方法执行你的代码
+
+具体实现
+
+项目结构：
+
+
+text
+text
+pratfall-mod-loader/
+├── ModLoader/
+│   ├── Program.cs              # 启动器：加载游戏 + 注入 mod
+│   ├── ModLoader.csproj
+│   └── Core/
+│       ├── ModManager.cs       # 扫描/加载 mod DLL
+│       ├── ModContext.cs       # mod 上下文 (API)
+│       └── Hooks.cs            # 全局钩子
+├── ModAPI/                     # 共享 API 库 (mod 开发者引用)
+│   ├── IMod.cs
+│   ├── GameAPI.cs              # 对外暴露的游戏接口
+│   └── ModAPI.csproj
+├── ExampleMod/                 # 示例 mod
+│   ├── ExampleMod.cs
+│   └── ExampleMod.csproj
+└── PratfallMod.sln
+
+ModLoader/Program.cs — 启动器：
+
+
+csharp
+csharp
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.Loader;
+
+namespace PratfallModLoader;
+
+class Program
+{
+    static void Main(string[] args)
+    {
+        // 1. 找到 Pratfall 安装目录
+        string gameDir = FindGameDirectory();
+        if (gameDir == null)
+        {
+            Console.WriteLine("Pratfall not found! Set PRATFALL_DIR environment variable.");
+            return;
+        }
+
+        // 2. 加载游戏的程序集上下文
+        var gameContext = new GameAssemblyLoadContext(gameDir);
+
+        // 3. 先加载 Harmony
+        string harmonyPath = Path.Combine(AppContext.BaseDirectory, "lib", "0Harmony.dll");
+        Assembly harmonyAsm = gameContext.LoadFromAssemblyPath(Path.GetFullPath(harmonyPath));
+
+        // 4. 扫描并加载 mods
+        string modsDir = Path.Combine(AppContext.BaseDirectory, "mods");
+        var modManager = new ModManager(gameContext, modsDir);
+        modManager.LoadAllMods();
+
+        // 5. 启动游戏
+        Console.WriteLine("Starting Pratfall with mods...");
+        modManager.ApplyAllPatches(harmonyAsm);
+
+        // 加载游戏主程序集并调用入口
+        string gameExe = Path.Combine(gameDir, "Pratfall.dll");
+        Assembly gameAsm = gameContext.LoadFromAssemblyPath(gameExe);
+
+        // Godot C# 的入口点
+        var entryType = gameAsm.GetType("Pratfall.GameEntry");
+        entryType?.GetMethod("Main")?.Invoke(null, new object[] { args });
+    }
+
+    static string? FindGameDirectory()
+    {
+        // 从环境变量或常见 Steam 路径查找
+        string? envDir = Environment.GetEnvironmentVariable("PRATFALL_DIR");
+        if (envDir != null && Directory.Exists(envDir)) return envDir;
+
+        string steamPath = @"D:\Steam\steamapps\common\Pratfall";
+        if (Directory.Exists(steamPath)) return steamPath;
+
+        // 读取 Steam libraryfolders.vdf 查找所有库路径
+        // ...
+        return null;
+    }
+}
+
+/// <summary>
+/// 游戏专用的程序集加载上下文，让 mod 的 DLL 能解析到游戏的类型
+/// </summary>
+class GameAssemblyLoadContext : AssemblyLoadContext
+{
+    private readonly string _gameDir;
+
+    public GameAssemblyLoadContext(string gameDir) : base("PratfallMod", isCollectible: false)
+    {
+        _gameDir = gameDir;
+    }
+
+    protected override Assembly? Load(AssemblyName name)
+    {
+        // 先在游戏目录找
+        string path = Path.Combine(_gameDir, $"{name.Name}.dll");
+        if (File.Exists(path))
+            return LoadFromAssemblyPath(path);
+
+        // 再在 mod loader 的 lib 目录找
+        string libPath = Path.Combine(AppContext.BaseDirectory, "lib", $"{name.Name}.dll");
+        if (File.Exists(libPath))
+            return LoadFromAssemblyPath(libPath);
+
+        return null; // 回退到默认上下文
+    }
+}
+
+ModAPI/IMod.cs — Mod 接口：
+
+
+csharp
+csharp
+namespace PratfallModAPI;
+
+public interface IMod
+{
+    string Name { get; }
+    string Version { get; }
+    string Author { get; }
+
+    void OnLoad(ModContext context);
+    void OnUnload();
+}
+
+/// <summary>
+/// Mod 上下文 — 提供与游戏交互的 API
+/// </summary>
+public class ModContext
+{
+    private readonly Harmony _harmony;
+    private readonly List<Harmony> _patches = new();
+
+    public ModContext(Harmony harmony)
+    {
+        _harmony = harmony;
+    }
+
+    /// <summary>
+    /// 对指定方法应用补丁
+    /// </summary>
+    public void Patch(MethodBase original,
+        HarmonyMethod? prefix = null,
+        HarmonyMethod? postfix = null,
+        HarmonyMethod? transpiler = null)
+    {
+        var h = new Harmony($"mod.{Guid.NewGuid()}");
+        h.Patch(original, prefix, postfix, transpiler);
+        _patches.Add(h);
+    }
+
+    /// <summary>
+    /// 通过反射访问游戏内部字段/属性
+    /// </summary>
+    public object? GetFieldValue(object instance, string fieldName)
+    {
+        return instance.GetType().GetField(fieldName,
+            BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(instance);
+    }
+
+    public void SetFieldValue(object instance, string fieldName, object? value)
+    {
+        instance.GetType().GetField(fieldName,
+            BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(instance, value);
+    }
+
+    public object? CallMethod(object instance, string methodName, params object[] args)
+    {
+        return instance.GetType().GetMethod(methodName,
+            BindingFlags.NonPublic | BindingFlags.Instance)?.Invoke(instance, args);
+    }
+
+    /// <summary>
+    /// 查找游戏中的类型
+    /// </summary>
+    public Type? FindType(string fullName)
+    {
+        return AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(a => a.GetTypes())
+            .FirstOrDefault(t => t.FullName == fullName);
+    }
+
+    /// <summary>
+    /// 在游戏的主循环中注册回调
+    /// </summary>
+    public Action? OnFrameUpdate { get; set; }
+    public Action? OnPhysicsUpdate { get; set; }
+}
+
+ExampleMod/ExampleMod.cs — 示例 Mod：
+
+
+csharp
+csharp
+using HarmonyLib;
+using PratfallModAPI;
+using System.Reflection;
+
+namespace ExampleMod;
+
+public class Mod : IMod
+{
+    public string Name => "Example Mod";
+    public string Version => "1.0.0";
+    public string Author => "Modder";
+
+    public void OnLoad(ModContext ctx)
+    {
+        // ====== 示例 1: 修改跳跃高度 ======
+        var playerType = ctx.FindType("Pratfall.Scripts.Gameplay.Components.FirstPersonMovementComponent");
+        if (playerType != null)
+        {
+            var jumpMethod = playerType.GetMethod("Jump", BindingFlags.Public | BindingFlags.Instance);
+            if (jumpMethod != null)
+            {
+                // Postfix: 跳跃后额外施加一个向上的力
+                ctx.Patch(jumpMethod, postfix: new HarmonyMethod(typeof(Patches), nameof(Patches.JumpPostfix)));
+            }
+        }
+
+        // ====== 示例 2: 修改伤害计算 ======
+        var healthType = ctx.FindType("Pratfall.Scripts.Gameplay.Components.PlayerHealthComponent");
+        if (healthType != null)
+        {
+            var damageMethod = healthType.GetMethod("ApplyDamage", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (damageMethod != null)
+            {
+                // Prefix: 修改伤害值
+                ctx.Patch(damageMethod, prefix: new HarmonyMethod(typeof(Patches), nameof(Patches.DamagePrefix)));
+            }
+        }
+
+        // ====== 示例 3: 拦截物品拾取 ======
+        var pickupType = ctx.FindType("Pratfall.Scripts.Gameplay.Interaction.Interactables.InteractablePickupItemComponent");
+        if (pickupType != null)
+        {
+            var pickupMethod = pickupType.GetMethod("InternalPickupInteractable",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            if (pickupMethod != null)
+            {
+                ctx.Patch(pickupMethod,
+                    prefix: new HarmonyMethod(typeof(Patches), nameof(Patches.PickupPrefix)));
+            }
+        }
+
+        // ====== 示例 4: 修改自定义模式参数 ======
+        var customType = ctx.FindType("Pratfall.Scripts.Gameplay.Manager.CustomGameManager");
+        if (customType != null)
+        {
+            // 通过反射直接修改 DoubleJump 等字段
+            // 这样即使游戏没有开放 mod 接口也能工作
+        }
+    }
+
+    public void OnUnload() { }
+}
+
+public static class Patches
+{
+    // 跳跃后额外推力
+    static void JumpPostfix(object __instance)
+    {
+        // __instance 是被 patch 方法的宿主对象
+        // 可以通过反射访问其字段
+        var rbField = __instance.GetType().GetField("_rigidBody",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        if (rbField?.GetValue(__instance) is Godot.RigidBody3D rb)
+        {
+            // 二段跳逻辑：如果在空中，再跳一次
+            rb.ApplyCentralImpulse(new Godot.Vector3(0, 15f, 0));
+        }
+    }
+
+    // 伤害修改
+    static bool Prefix(ref float damage)
+    {
+        damage *= 0.5f; // 减半伤害
+        return true;     // 返回 true 继续执行原方法
+    }
+
+    // 物品拾取拦截
+    static bool Prefix(object __instance)
+    {
+        Console.WriteLine($"Picked up: {__instance}");
+        return true; // 允许正常拾取
+    }
+}
+
+ExampleMod.csproj：
+
+
+xml
+xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetTargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 引用 ModAPI (不直接引用游戏 DLL) -->
+    <ProjectReference Include="../ModAPI/ModAPI.csproj" />
+
+    <!-- Harmony -->
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+  </ItemGroup>
+</Project>
+
+
+为什么 Harmony 方案最优
+
+对比维度	Harmony (.NET)	GDExtension (C++)	外部覆盖窗	直接修改游戏文件
+侵入性	零修改游戏文件	需要 GDExtension 注册	零修改	修改 DLL/PCK
+能力范围	能修改任何 C# 方法	只能访问 GDExtension 暴露的 API	只能读/发命令	完全控制
+开发难度	中等 (C# + 反射)	高 (C++ + Godot API)	低	中等
+兼容性	好，自动匹配类型	需要版本对齐	好	每个版本都要重新适配
+分发	用户放 DLL 到 mods/	需要编译 .gdx	独立 EXE	替换文件
+Steam 安全	不触发 VAC	可能触发	可能触发	会触发
+多人兼容	可以只改客户端	取决于实现	取决于实现	会不同步
+叠加效果	多个 mod 可叠加	受限	N/A	会冲突
+
+
+与游戏已有的插件架构的兼容性
+
+从反编译看到 Pratfall 已经有这些插件系统：
+
+
+已有系统	能否被 Harmony 利用
+tdd_shared_code (ECS 组件)	✅ 可以 patch 任何组件的方法
+tdd_networking (网络框架)	✅ 可以拦截/注入网络消息
+crowdcontrol (直播互动)	✅ 可以添加新的 CC 效果
+ImGuiGodot (调试 UI)	✅ 可以注入新的 ImGui 面板
+CustomGameManager	✅ 可以通过反射解锁/添加自定义参数
+MemoryPack 序列化	✅ 可以 hook 存档读写
+ProceduralSpawner	✅ 可以修改程序化生成参数
+
+
+实际使用流程
+
+用户视角：
+1. 下载 ModLoader.zip，解压到 Pratfall 旁
+2. 把 mod DLL 放进 mods/ 文件夹
+3. 运行 PratfallModLoader.exe (而非直接运行游戏)
+4. 游戏启动，mod 自动生效
+5. 游戏内按 Insert 打开 mod 管理界面 (如果 mod 包含 overlay)
+
+开发者视角：
+1. 引用 ModAPI NuGet 包 (或项目引用)
+2. 实现 IMod 接口
+3. 用 ctx.Patch() 补丁目标方法
+4. 用反射访问游戏内部状态
+5. 编译 → 放进 mods/ → 测试
+
+
+总结
+
+Harmony + Mod Loader 是 Pratfall 最合适的 mod 方案，原因：
+
+
+1.游戏是 C# — 所有逻辑都是托管代码，Harmony 能直接 patch
+2..NET 8 自包含 — 不依赖外部运行时，但 AssemblyLoadContext 能拦截加载
+3.已有丰富的插件架构 — 组件化设计让 patch 目标非常明确
+4.用户零门槛 — 放 DLL 就能用，不需要改游戏文件
+5.mod 可叠加 — 多个 mod 各自 patch 不同方法，互不冲突

@@ -1,0 +1,210 @@
+基于之前的逆向分析，以下是针对 Pratfall (Godot + .NET 8.0) 的 Cheat Engine 修改方案：
+
+
+
+🎯 技术前提
+
+Pratfall 使用 .NET 8.0 (CoreCLR) 运行时，这意味着：
+
+游戏逻辑在 托管堆 (Managed Heap) 上运行
+对象布局遵循 .NET 内存模型
+相比原生 C++ 游戏，搜索字符串和对象引用更可控
+
+
+方法一：修改食物/生命值（最简单）
+
+1. 搜索当前生命值
+
+text
+text
+步骤：
+1. 打开 Cheat Engine → 附加进程 Pratfall.exe
+2. Value Type 选 "Float"（HealthValue 是 float）
+3. 搜索当前生命值（如满血可能是 100.0 或 1.0）
+4. 回游戏受点伤 → 搜变化后的值 → 缩小范围
+5. 锁定值为最大值
+
+关键地址偏移（从字符串推断）：
+
+CurrentHealth — 当前生命
+MaxFoodValue — 食物条上限
+FoodValue — 当前食物值
+HealthDrainPerSecondHigh / HealthDrainPerSecondLow — 生命流失速率
+
+2. 搜索食物值
+
+text
+text
+1. 开局不吃东西时搜 Float = 0
+2. 吃一个食物 → 搜增加的值
+3. 锁定为 MaxFoodValue（不再饥饿）
+
+
+方法二：修改道具数量（核心技巧）
+
+思路：搜索道具槽位状态
+
+从逆向得知：
+
+玩家有 Inventory 系统，5 个快捷栏槽位
+道具用 枚举 ID 标识（200=Ham, 301=ArchBean 等）
+有 GetItemCountInInventory 方法
+
+text
+text
+步骤：
+1. 清空背包（把东西全扔了）
+2. CE 搜索 Value Type = "4 Bytes"，值 = 0
+3. 拾取一个道具（如炸弹 ID=308）
+4. 搜索值变为 308（或搜索 1，如果存的是数量）
+5. 反复丢弃/拾取缩小范围
+6. 找到地址后修改为目标道具 ID
+
+道具 ID 速查：
+  308 = Bomb
+  301 = Arch Bean（造桥豆）
+  313 = Long Range Warp（传送）
+  316 = Flare Gun
+  317 = Drill Launcher
+  319 = Beam Blaster
+  205 = Deep Dish Pizza
+
+
+方法三：.NET 对象指针追踪（进阶）
+
+原理
+
+.NET 8 对象在内存中的布局：
+
+
+text
+text
+┌──────────────────┐
+│  MethodTable*    │  ← 对象头，指向类型信息
+│  SyncBlock       │
+├──────────────────┤
+│  字段 1          │  ← 实际数据开始
+│  字段 2          │
+│  ...             │
+└──────────────────┘
+
+操作步骤
+
+text
+text
+1. CE 开启 "Pointer scanning"
+2. 先找到 CurrentHealth 的地址（方法一）
+3. 右键 → "Find out what accesses this address"
+4. 观察汇编指令，找到基址寄存器（如 [rbx+0x28]）
+5. 对基址做 Pointer Scan，得到多级指针链
+6. 重启游戏后指针仍有效
+
+
+方法四：搜索道具枚举表
+
+利用枚举常量
+
+游戏代码中有完整枚举表（我已提取），可以做精确搜索：
+
+
+text
+text
+搜索特定模式（CE 的 "Array of byte" 搜索）：
+
+假设背包是连续 int 数组：
+  [0, 0, 0, 0, 0]     ← 空背包
+  [308, 0, 0, 0, 0]   ← 放入炸弹到槽位1
+
+Hex 搜索：2C 01 00 00  （308 = 0x12C）
+
+修改为想要的道具 ID：
+  317 = 0x13D  (Drill Launcher)
+  319 = 0x13F  (Beam Blaster)
+
+
+方法五：直接修改 .NET 内存（最强大）
+
+用 dnSpy/IlSpy 附加到进程
+
+由于是 .NET 8，可以用调试器直接修改：
+
+
+text
+text
+1. 安装 WinDbg + SOS 扩展
+2. 附加到 Pratfall.exe
+3. 使用 !dumpheap -type InteractableComponent
+4. 找到玩家的 PlayerManager 实例
+5. 直接修改字段值
+
+或者用 Unity/.NET 内存编辑工具
+
+text
+text
+可用工具：
+- Cheat Engine + .NET Mono 插件（需适配 CoreCLR）
+- ReClass.NET（可以可视化 .NET 对象布局）
+- SimpleMO / Squalr（.NET 专用内存编辑器）
+
+
+方法六：Speedhack（速通/快速移动）
+
+text
+text
+CE 的 Speedhack 功能：
+1. CE → Enable Speedhack
+2. 设为 0.5x = 慢动作（方便精确操作）
+3. 设为 2x~5x = 加速跑图
+4. 配合 CheatSprintSpeed 字段（从代码中发现的作弊字段）
+
+
+方法七：修改自定义模式参数（最安全）
+
+游戏有完整的自定义模式，很多"作弊"功能是内置的：
+
+
+从代码中发现的自定义参数：
+
+
+参数	效果
+InfiniteAmmo	无限弹药
+LowGravity	低重力
+HighSpeedPickaxe	高速镐
+DiggingStrength	挖掘强度
+DisablePickaxe	禁用镐（反向）
+DisableGlowsticks	禁用发光棒
+DisableJump	禁用跳跃
+FallDamage	跌落伤害开关
+FallRagdoll	跌落布娃娃开关
+HealthDrain	生命流失
+Starting Health	起始生命值
+Double Jump	二段跳
+Pickaxe Range	镐范围
+Pickaxe Strength	镐强度
+Glowstick Light Intensity	发光棒亮度
+Explosion Radius	爆炸半径
+Explosion Damage	爆炸伤害
+Player Light Intensity	玩家灯光强度
+Package Amount	包裹出现率
+Snack Box Amount	零食箱出现率
+Revive/Checkpoint Idol Amount	复活点出现率
+Enemy Amount	敌人数量
+Clod Chance	土块概率
+
+建议：先在 Custom Game 模式里把这些参数拉满，比 CE 改内存稳定得多。
+
+
+
+⚡ 快速上手推荐
+
+最简单有效的 3 步：
+
+1. 先用游戏内置 Custom Game 把所有参数调到最爽
+2. CE 搜 Float 锁定 HealthValue 和 FoodValue 为最大
+3. CE 搜道具槽位 int 值，改成想要的道具 ID
+
+注意事项：
+
+在线多人游戏中修改可能触发反作弊（虽然这个游戏似乎没有严格反作弊）
+修改前备份存档：user://save_data（从代码中发现的存档路径）
+.NET 8 的 GC 会移动对象地址，所以用 Pointer Scan 时需要多级指针

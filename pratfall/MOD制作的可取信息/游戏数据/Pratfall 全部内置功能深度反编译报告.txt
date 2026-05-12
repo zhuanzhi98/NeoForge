@@ -1,0 +1,533 @@
+🔥🔥🔥 Pratfall 全部内置功能深度反编译报告
+
+
+一、移动系统 (Movement System)
+
+🏃 基础移动
+
+功能	证据
+步行 (Walk)	Condition_LowerBody_IsWalking, Parameter_LowerBody_WalkDir, Parameter_LowerBody_WalkSpeed, MinWalkSpeed
+奔跑 (Sprint/Run)	IsSprinting, Sprint, SprintMultiplier, MaxSprintSpeed, SprintToggle, _sprintToggle, CheatSprintSpeed
+滑铲 (Slide)	Slide, _slideDistance, _slideDuration, MinSlidingSpeed, PlayerSlideEffectComponent
+跳跃 (Jump)	Jump, JumpVelocity, PlayJump, EventIdJump, OnJump, _timeSinceLastJump, _wasJumping, Condition_LowerBody_IsJumping
+二段跳 (Double Jump)	CustomModeDoubleJump — 确认存在！ 在自定义模式中可开关
+跳跃禁用	CustomModeDisableJump — 自定义模式可完全禁用跳跃
+空中控制	AirControlMultiplier — 空中移动速度倍率
+霍普弹跳 (Hop)	DoHop, HopCooldownIdle, HopCooldownRandom, HopCooldownRunAway, HopFactor, _hopTimer, GetHopCooldown — 敌人/生物的弹跳行为
+滑索 (Zipline)	ZiplineComponent, ZiplineUserComponent, ZiplineScene, ZiplineAudioPlayer, InteractableZiplineLauncherComponent, ItemZiplineLauncher
+传送 (Teleport)	InteractableTeleporterComponent, EventIdTeleport, EventIdRequestStartTeleportEffect, PlayerTeleportEffectComponent, Biome Teleport, ItemLongRangeWarp
+自由飞行相机	FreeFlyCamera, FlyCamera, FlySpeed, SpawnFreeFlyCamera — 调试/观战用
+
+🎯 移动参数
+
+参数	说明
+BaseSpeed	基础移动速度
+MaxSpeed	最大速度
+MaxMoveSpeed	最大移动速度
+MaxSprintSpeed	最大冲刺速度
+SprintMultiplier	冲刺倍率
+AirControlMultiplier	空中控制倍率
+MovementFriction	移动摩擦力
+SlopeFrictionMultiplier	坡道摩擦倍率
+InputDisabledFriction	输入禁用时摩擦力
+NoMovementInputDrag	无移动输入时阻力
+LinearVelocityRestingThreshold	静止速度阈值
+AxisSpeed	轴向速度
+BlendSpeed	混合速度
+RotationSpeedPerVelocity	每速度单位的旋转速度
+BodyRotationSpeed	身体旋转速度
+RotationLerpSpeed	旋转插值速度
+
+
+二、战斗/伤害系统 (Combat System)
+
+⚔️ 伤害类型
+
+类型	组件
+接触伤害	PlayerContactDamageComponent, EventIdContactDamage, DamageOnHitWithObject
+区域伤害	PlayerDamageAreaComponent
+坠落伤害	PlayerFallDamageComponent, FallDamageHighMultiplier, FallDamageLowMultiplier, SegmentsFallDamage, ClearFallDamage, CancelFallDamageContinuously, ResetFallDamage, ResolveFallDamage
+爆炸伤害	ExplosionComponent, ExplosionReceiverComponent, ExplosionKnockback, DoExplosionDamage, DetonationDamage, SegmentsExplosionDamage
+钻头伤害	DrillDamage
+无意识伤害	UnconsciousDamageThreshold
+生命流失	PlayerHealthDrainComponent, HealthDrainPerSecondHigh, HealthDrainPerSecondLow, SegmentsHealthDrain
+刺伤	GenerateSpikeOnBounceComponent — 弹跳时生成尖刺
+自定义模式可禁用	CustomModeDisableAllDamage, CustomModeDisableEnemyDamage, CustomModeDisableLavaDamage
+
+🛡️ 防御/生存
+
+功能	证据
+生命值系统	PlayerHealthComponent, CurrentHealth, CurrentTotalHealth, MaxHealth, StartHitPoints, MaxHitPoints, HealthPerPlayer
+生命条	HealthBarUIController, PlayerHealthBar, HitPointsBar, BossHealthBar
+治疗	HealAmount, HealOnKillComponent, OnHealFull, OnBeforeHeal, Stats_Gameplay_Heal
+击杀回血	HealOnKillComponent, ReviveOnKillComponent
+复活系统	PlayerReviveComponent, ReviveAllPlayers, ReviveRandomPlayer, TriggerRevive, ReviveHealth, ReviveSpawnRate, DirectReviveSound, IndirectReviveSound, DestroyOnRevive, InvincibilityTimeAfterRevive, MarkInvincibleAfterRevive, IsCurrentlyInvincible
+复活方式	直接复活 (directRevive)、雕像复活 (Harvestable_Revive)、水龙头复活 (CustomModeHydrantRevive)
+Boss 血条	BossHealthComponent, BossHealthBar
+击点击中点	HitPointsComponent, _currentHitPoints, GetNormalizedHitPoints
+无坠落伤害区	NoFallDamageAreaComponent
+无敌	Debug_Godmode — 调试上帝模式！
+无限生命	HasInfiniteHitPoints
+重生点	RespawnPoint
+
+💥 击退/眩晕
+
+功能	证据
+击退	KnockbackOnHitComponent, KnockbackPower, KnockbackStunDuration, HitKnockbackForce, AddKnockback, ExplosionKnockback, KickForce
+眩晕	StunAreaComponent, _isStunned, HitWithObjectStunDuration, KnockbackAndStun
+昏迷	PlayerUnconsciousComponent, _isUnconscious, RequestSetUnconsciousFor, InternalSetUnconscious, allowedWhileUnconscious, AllowedWhileUnconscious, InteractableSetUnconsciousComponent
+布娃娃	RagdollComponent, _isRagdollEnabled, SetRagdollEnabled, EnableRagdoll, EnableRagdollWithNan, EnableRagdollWithNanOtherPlayer, RagdollStandUpCurve, RagdollStandUpDuration, ReplaceRagdollScene, TimeOfLastRagdoll, TimeOfLastRagdollReset
+布娃娃类型	CustomModeDisableAllRagdoll, CustomModeDisableExplosionRagdoll, CustomModeDisableFallRagdoll, CustomModeDisableHitRagdoll, CustomModeDisableRagdollWhenHitByItems, CustomModeRemoveAllRagdolling, CustomModeFallRagdoll
+冻结	Freeze, _frozen, Unfreeze, InteractableActivateFreezeBootComponent
+减速	SlowdownCurve, DeathSlowDownTimespanBefore, DeathSlowDownTimespanAfter
+
+
+三、物品交互系统 (Interaction System)
+
+🎒 背包系统
+
+功能	证据
+背包	InventoryComponent, InventorySlot, InventoryUIController, SlotCount, EmptySlot, WithSlotsAvailable
+手持槽位	PlayerHandSlotComponent, HandSlot, _handSlotIndex, HandSlotSpacer
+物品槽位	InteractableSlot_LeftHand, InteractableSlot_RightHand, InteractableSlotType, _interactableSlot0~4
+选择槽位	SelectSlot, CurrentSelectedSlot, ScrollSelectedSlot, UpdateCurrentSelectedSlot
+丢弃物品	DropCurrentlyHeldInteractable, DropItem, DropItemActionName, DropSlot, DropOnDeath, DropInventoryOnDeath, DropPools, CanDropInteractable, CanDropSingleplayer
+拾取物品	InternalPickupInteractable, OnPickup, CanBePickedUp, OnBeforePickupInteractable, PickupItemOnDeathComponent, GenericPickupSound
+物品切换	SwitchToEmptySlotIfPossible, ShouldClearSlot, ShouldSetSlotInteractable
+
+⛏️ 镐子系统
+
+功能	证据
+挥动镐子	UsePickaxe, IsSwingingPickaxe, SetSwingingPickaxe, OnPickaxeUsed, OnPickaxeHit, HandlePickaxeHit
+镐子属性	CustomModePickaxeRange, CustomModePickaxeStrength, CustomModeHighSpeedPickaxe, CustomModeDisablePickaxe, ForcePickaxeUse, PickaxeDrag, SegmentsPickaxeStrength
+高速镐子	HighSpeedPickaxeAnimationSpeedScale, HighSpeedPickaxeCooldownMultiplier, ToggleDisableHighSpeedPickaxe
+可破坏物	DestructibleByPickaxe, PickaxeHittableComponent
+手臂动画	Condition_LeftArm_IsSwinging, Condition_LeftArm_IsHolding, Condition_LeftArm_Idle, Condition_RightArm_IsHoldingGun, Condition_RightArm_IsThrowing
+
+🎯 投掷系统
+
+功能	证据
+投掷	ThrowFlareComponent, DoThrowFlare, PlayThrowItem, ThrowDelay, ThrowHeldMaxSeconds, ThrowHeldMinSeconds, ThrowStrength, ThrowPower, ThrowPowerMultiplier, ThrowPowerPerSecondHeld, ThrowPowerProgressBar
+投掷物	ThrowClip, ThrowSound, ThrowItemSound, ThrowParticles, _throwPosition, _throwPower
+碰撞	OnContactAfterThrow, IgnoreCollisionOnThrowDuration, BrieflyShrinkColliderOnThrow, OnlyStickyAfterThrow
+捕获 (Catch)	PlayerCatchComponent, _isCatching, SetCatching, Catch, CatchButtonPromptParent, _catchToggle, ClearCatchToggle, CatchAudio
+
+🔫 武器系统
+
+武器	功能
+镐子	PlayerPickaxeComponent, UsePickaxe, IsSwingingPickaxe
+信号枪	ThrowFlareComponent, FlareScene, FlareBarUIController
+枪	InteractableGunComponent, ShootAnimation, ShootAudio, ShootParticle, Condition_RightArm_IsHoldingGun
+激光枪	InteractableLaserGunComponent, LaserAudio, LaserLineScene
+钻头发射器	InteractableDrillLauncherComponent, ItemDrillLauncher, DrillScene, DrillSpeed, DrillDamage
+泡沫炮	ItemFoamCannon, ItemFoamJar
+手雷	InteractableGrenadeComponent, SceneGrenade, SpawnGrenadesOnExplosionComponent
+扩音器	InteractableMegaphoneComponent, ItemMegaphone, AudioBusMegaphone
+钩爪/滑索	InteractableZiplineLauncherComponent, ZiplineComponent, ZiplineUserComponent
+弹跳器	InteractableBounceComponent, SpawnMeshOnBounceComponent, GenerateSpikeOnBounceComponent, GenerateBlobOnContactComponent
+
+
+四、自定义模式全部参数 (Custom Mode — 完整!)
+
+🎮 通用设置
+
+参数	说明
+CustomModeDefault	默认模式
+CustomModeCustomize	自定义模式
+CustomModeDescription	模式描述
+CustomModeFixedSeed	固定种子
+CustomModeSeed	种子值
+CustomModeShowTimer	显示计时器
+CustomModeInverted	反转模式
+CustomModeReverse	反向模式
+CustomModeBottomUp	从下往上模式
+CustomModeSwapMaterials	交换材质
+CustomModeCarpet	地毯模式
+
+🏔️ 洞穴生成
+
+参数	说明
+CustomModeCave	洞穴类型
+CustomModeCaveGeneration	洞穴生成模式
+CustomModeCaveGenerationAllBiomes	所有生物群系
+CustomModeCaveGenerationDirtBiome	泥土生物群系
+CustomModeCaveGenerationIceBiome	冰冻生物群系
+CustomModeCaveGenerationLavaBiome	岩浆生物群系
+CustomModeBiomeLength	生物群系长度
+CustomModeBiomeLengthInfinite	无限长度
+CustomModeBiomeLengthDefault/Short/Long/VeryLong/VeryShort	长度预设
+
+🧱 材质系统
+
+材质	代码
+泥土	CustomModeMaterialDirt
+岩壳	CustomModeMaterialCrust
+硬岩	CustomModeMaterialHardRock
+混凝土	CustomModeMaterialConcrete
+冰	CustomModeMaterialIce
+硬冰	CustomModeMaterialHardIce
+岩浆	CustomModeMaterialLava
+雪	CustomModeMaterialSnow
+黑曜石	CustomModeMaterialObsidian
+灰壳	CustomModeMaterialAshCrust
+奶酪	CustomModeMaterialCheese
+云	CustomModeMaterialCloud
+泡沫	CustomModeMaterialFoam
+弹出物	CustomModeMaterialPop
+藤蔓	CustomModeMaterialVine
+
+🌱 植物系统
+
+植物	代码
+黄瓜	CustomModePlantsCucumber
+飞溅莓	CustomModePlantsSplashberry
+野薄荷	CustomModePlantsWildMint
+
+👾 敌人设置
+
+参数	说明
+CustomModeEnemies	敌人开关
+CustomModeEnemyAmount	敌人数量
+CustomModeBiteBat	咬人蝙蝠
+CustomModeBonkBat	撞击蝙蝠
+CustomModeBoomBat	爆炸蝙蝠
+CustomModeBonkShroom	撞击蘑菇
+CustomModeWorm	蠕虫
+CustomModeDrillTrap	钻头陷阱
+CustomModeMineTrap	地雷陷阱
+
+🎒 物品/包裹
+
+参数	说明
+CustomModeItems	物品开关
+CustomModeActiveItems	活跃物品
+CustomModeActiveFood	活跃食物
+CustomModeActiveHazards	活跃危险物
+CustomModeActivePlants	活跃植物
+CustomModePackageAmount	包裹数量
+CustomModeSnackBoxAmount	零食盒数量
+CustomModeInfiniteAmmo	无限弹药！
+
+❤️ 生命/伤害
+
+参数	说明
+CustomModeStartingHealth	起始血量
+CustomModeHealthDrain	生命流失
+CustomModeFallDamage / Off	坠落伤害
+CustomModeExplosionDamage / Off	爆炸伤害
+CustomModeDisableAllDamage	禁用所有伤害
+CustomModeDisableEnemyDamage	禁用敌人伤害
+CustomModeDisableLavaDamage	禁用岩浆伤害
+CustomModeExplosionRadius	爆炸半径
+
+🏥 复活/水龙头
+
+参数	说明
+CustomModeReviveIdolAmount	复活雕像数量
+CustomModeHydrantRetries	水龙头复活次数
+CustomModeHydrantRetriesInfinite	无限水龙头复活
+CustomModeHydrantRetriesOff	关闭水龙头复活
+CustomModeDisableDirectRevive	禁用直接复活
+CustomModeDisableHydrantRevive	禁用水龙头复活
+
+🏃 移动/物理
+
+参数	说明
+CustomModeDisableJump	禁用跳跃
+CustomModeDoubleJump	二段跳！
+CustomModeLowGravity	低重力！
+CustomModeDisablePickaxe	禁用镐子
+CustomModeHighSpeedPickaxe	高速镐子
+CustomModePickaxeRange	镐子范围
+CustomModePickaxeStrength	镐子强度
+CustomModePermanentFreezePopEffect	永久冻结效果！
+CustomModePermanentFreezePopEffect2	永久冻结效果 2
+
+🎭 布娃娃控制
+
+参数	说明
+CustomModeDisableAllRagdoll	禁用所有布娃娃
+CustomModeDisableExplosionRagdoll	禁用爆炸布娃娃
+CustomModeDisableFallRagdoll	禁用坠落布娃娃
+CustomModeDisableHitRagdoll	禁用击中布娃娃
+CustomModeDisableRagdollWhenHitByItems	被物品击中不布娃娃
+CustomModeRemoveAllRagdolling	移除所有布娃娃
+CustomModeFallRagdoll	坠落布娃娃
+
+🎨 视觉/环境
+
+参数	说明
+CustomModePlayerLightIntensity	玩家灯光强度
+CustomModeGlowstickLightIntensity	荧光棒强度
+CustomModeDisableGlowsticks	禁用荧光棒
+CustomModeFogDensity	雾密度
+CustomModeFogHeightDensity	雾高度密度
+CustomModeVolumetricFogDensity	体积雾密度
+CustomModeGlowIntensity	泛光强度
+CustomModeSsaoIntensity	SSAO 强度
+CustomModeSsaoDetail	SSAO 细节
+CustomModeLavaBubble	岩浆气泡
+CustomModeFoliageDensity	植被密度
+CustomModeMusic	音乐
+
+🎯 其他
+
+参数	说明
+CustomModeOnlyHost	仅房主
+CustomModeView	视角
+CustomModeGeneral	通用
+CustomModePlayer	玩家
+CustomModeBiomeLengthInfinite	无限深度！
+
+
+五、敌人行为系统 (Enemy Behaviors)
+
+🦇 蝙蝠
+
+行为	组件
+飞行模式	BatFlyingMode, BatFlyingMovementComponent
+吃人	BatEatComponent, BatEatSpawn, BatEatSpawnFrequency, EatCooldown, EatDelay, EatRadius, EatSound
+踢人	BatKickComponent, BatKickSpawn, KickForce
+爆炸	BatExplodeComponent
+被物品击中	HandleBatHitWithObject
+
+👺 哥布林
+
+行为	组件
+移动	GoblinMovementComponent
+生成	GoblinSpawnComponent, GoblinScene, GoblinSpawn
+重生深度	GoblinRespawnDepth
+
+🐛 蠕虫
+
+行为	组件
+移动	WormMovementComponent
+生成	WormSpawnComponent, WormSpawn, WormFrequencySpawn
+位置追踪	UpdateWormPosition, WormHolePosition
+检查	RollWormCheck, IsPositionAllowedToSpawnWorm
+
+💀 Boss
+
+行为	组件
+血量	BossHealthComponent, BossHealthBar
+
+🍄 蘑菇
+
+行为	组件
+撞击	CustomModeBonkShroom
+
+🎃 吐射敌人
+
+行为	组件
+吐射	SpittingEnemyComponent
+
+
+六、环境交互系统
+
+🌊 水域系统
+
+功能	证据
+水面/水下	LinearDampingAboveWater, LinearDampingUnderWater, RegisterWaterArea, UnregisterWaterArea
+水花	WaterSplashScene, WaterSplashEffectChance, WaterSplashDensityRange, SplashSound
+气泡	WaterBubbleComponent, BubbleChance, BubbleScene, SpawnBubble
+水音效	WaterAudioManager, UpdateWaterAudioEffect, WaterEffectBusIndex
+泡沫	ItemFoamCannon, ItemFoamJar, CustomModeMaterialFoam, Stats_Gameplay_Fall_On_onto_Foam
+
+🌋 岩浆系统
+
+功能	证据
+岩浆伤害	CustomModeDisableLavaDamage, CustomModeMaterialLava
+岩浆气泡	CustomModeLavaBubble, HazardLavaBubble
+岩浆生物群系	CustomModeCaveGenerationLavaBiome
+
+❄️ 冰冻系统
+
+功能	证据
+冰材质	CustomModeMaterialIce, CustomModeMaterialHardIce, MaterialIceHard
+冰生物群系	CustomModeCaveGenerationIceBiome
+冻结效果	CustomModePermanentFreezePopEffect, CustomModePermanentFreezePopEffect2, InteractableActivateFreezeBootComponent, Freeze, _frozen, Unfreeze
+冰棒	ItemFoodFreezePop, Stats_Gameplay_Ate_Freeze_Pop
+
+🧱 体素/地形
+
+功能	证据
+体素系统	VoxelFieldComponent, VoxelFieldInstance, VoxelChangedNotifications, VoxelChangeRequest
+地形破坏	CreateHoleAt, ChangeMaterialAt, ChangeMaterialInSphere, ChangeMaterialInRadius, ChangeFloorAt
+材质操作	ChangeMaterialContinuouslyComponent, ChangeMaterialOnly, ChangeMaterialFrom, ChangeMaterialTo
+碎片	AnglePerCrack, CrackDelay, CrackLength, CrackRadius, CracksPerHit, CoreDamageCrackComponent
+密度	MaxDensityChangeForNeighbour, _currentDensity, density
+
+
+七、特殊机制
+
+🐕 狗/宠物系统
+
+功能	证据
+狗行为	DogBarkComponent, RandomBarkComponent, BarkDelay, BarkSound, _barkTimer
+狗球	InteractableUnlockDogBallAchievementComponent, Stats_Gameplay_Ball_For_Dog, CheckForBallInInventories
+狗颜色	PuppyColorComponent
+狗动画	DogAnimationPlayer, DogAnimationTree, PlayDogAnimation
+狗生成	DogSpawn, DogSpawnPosition, DogAmount, SpawnDogs
+狗救援	DogRescuedScene, DialogRescueDogPopupText, DialogRescueDogPopupTitleText
+狗消失	HideDogIfTooCloseComponent, HideDogDelay
+狗爆炸	DogExplosionPowerRange
+狗标记	DogMarker
+狗视觉	DogVisuals
+坐下	SetSitting, _isSitting, SittingDelay, ParameterGlobalEmoteSit, ParameterGlobalEmoteSitLoop
+宠物	PetAudioPlayer, PetControl, PetDistance, PetIcon, Condition_Pet
+毛线球	YarnBallEntity, IsYarnBall, YarnSpawn, YarnSpawnPosition, EnemyEvilYarnball
+
+👑 皇冠系统
+
+功能	证据
+皇冠	PlayerCrownComponent, CrownFloatComponent, CrownScene, FakeCrownHolder
+皇冠音效	DropLocalCrownSound, DropNonLocalCrownSound, PickupLocalCrownSound, PickupNonLocalCrownSound
+
+🎭 表情系统
+
+功能	证据
+表情	PlayerEmoteComponent, EmoteComponent, EmoteButton, EmoteAnimation, ClearEmote
+表情动画	PlayEmoteAnimation, PlayEmoteAnimationOneShot
+手臂表情	Parameter_Arms_Emote_No, Parameter_Arms_Emote_Point, Parameter_Arms_Emote_Rude, Parameter_Arms_Emote_Think, Parameter_Arms_Emote_Yes
+表情状态	Parameter_Arms_IsEmoting, Parameter_Arms_Idle, Parameter_Arms_IsCatching
+
+📷 截图/GIF 系统
+
+功能	证据
+截图	ScreenshotComponent, IconScreenshotManager, IconScreenshotTaker, CaptureScreenshot, CaptureScreenshotAsync, TakePhotoAsync, TakePicture, TakePictureSound
+GIF 录制	GifRecorder, CreateGif, GameOverGifCaptureUIController, CaptureFps, CaptureFrame
+Steam 截图	SteamScreenshots, UploadScreenshot
+
+🎵 语音聊天系统
+
+功能	证据
+语音聊天	VoiceManager, EnableVoiceChat, VoiceDataNetworkMessage, NetworkVoicePlayerComponent, NetworkVoiceManager
+语音修饰	EnableVoiceModifier, VoiceEffectType, SetVoiceEffect, ResetVoiceEffect, GetVoiceEffectPitchValue, VoiceModifierCarousel
+语音音量	VoiceVolumeLinear, VoiceVolumeCarousel, VoiceGainMax, InitialVoiceGain
+语音设置	SteamVoiceSettingsHelper, OpenSteamVoiceSettings, Voice Settings
+语音录制	NetworkSteamVoiceRecorder, NetworkVoiceRecorderBase, CreateVoiceRecorder, ShouldRecordVoiceData
+语音 UI	PlayerVoiceUiController, Voice Level
+
+🏃 速通系统
+
+功能	证据
+速通管理	SpeedrunManager, StartRun, EndRun, RunId, RunCount, SuccessfulRunCount, FailedRunCount
+LiveSplit	LiveSplitManager — 直接对接 LiveSplit
+排行榜	SpeedrunLeaderboard, SubmitTimeToLeaderboard, GetLeaderboardEntriesAsync
+运行统计	SessionId_Run, GetRunDuration, LastRunTime, IsInRun
+
+🎪 Crowd Control 直播互动
+
+功能	证据
+效果系统	CrowdControlEffects, CCGenericEffect, CCGenericEffectGiveItem
+效果映射	CrowdControlEffectMapping — 观众触发的效果到游戏效果的映射
+平台	CrowdControlConnection, ChaosTricksConnection, GenericTwitchConnection
+连接按钮	CrowdControlButtonConnect, ChaosTricksButtonConnect
+社交平台	CrowdControlButton_Twitch, CrowdControlButton_Youtube, CrowdControlButton_Discord
+
+
+八、调试/作弊功能 (Debug/Cheat)
+
+功能	证据
+上帝模式	Debug_Godmode
+冲刺速度作弊	CheatSprintSpeed
+锁定作弊	CheatLock, CheatUnlock
+自由飞行相机	FreeFlyCamera, FlyCamera, SpawnFreeFlyCamera
+调试 UI	DebugUIOpenButton, PerformanceMonitorUIController (ImGui)
+节点计数器	NodeCounter
+性能监控	PerformanceAllocMonitor, PerformanceGcTimingMonitor
+调试触发胜利	DebugTriggerWinGame
+调试重载关卡	DebugReloadLevel, DebugReloadEditorData
+调试显示物品	EventIdDebugShowItem
+调试忽略玩家生成	DebugIgnorePlayerSpawn
+调试级别	DebugLevel, DebugItem
+调试映射	DebugMappingManager
+强制种子	_debugForceNextSeed
+ImGui 集成	ImGuiController, ImGuiLayer, ImGuiSync, ImDrawList, ImDrawData
+切换禁用跳跃	ToggleDisableJump
+切换禁用镐子	ToggleDisablePickaxe
+切换禁用高速镐子	ToggleDisableHighSpeedPickaxe
+切换禁用布娃娃击中	ToggleDisableRagdollOnHit
+切换坠落布娃娃	ToggleFallRagdoll
+切换低重力	ToggleLowGravity
+切换禁用直接复活	ToggleDisableDirectRevive
+切换禁用水龙头复活	ToggleDisableHydrantRevive
+
+
+九、生物群系 (Biome) 完整清单
+
+Biome	代码
+洞穴 Biome 1	CaveBiome1
+洞穴 Biome 2	CaveBiome2
+洞穴 Biome 3	CaveBiome3
+洞穴 Biome 4	CaveBiome4
+泥土 Biome	CustomModeCaveGenerationDirtBiome
+冰冻 Biome	CustomModeCaveGenerationIceBiome
+岩浆 Biome	CustomModeCaveGenerationLavaBiome
+大厅/Hub Biome	HubBiomeGenerationConfig
+无限 Biome	DefaultInfiniteBiomeConfig, CustomModeBiomeLengthInfinite
+天花板起始深度	CeilingStartDepth
+
+
+十、全部可交互物品完整清单 (40+)
+
+⚔️ 武器/工具
+InteractableDrillerComponent, InteractableDrillLauncherComponent, InteractableGunComponent, InteractableLaserGunComponent, InteractableGrenadeComponent, InteractableFlareComponent, InteractableMegaphoneComponent, InteractableZiplineLauncherComponent, InteractableExtractorComponent, InteractableStartDrillerComponent
+
+
+🛡️ 防御/生存
+InteractableHealthPotionComponent, InteractableReviveAllComponent, InteractableActivateFreezeBootComponent, InteractableBounceComponent, InteractableGravityComponent, InteractableGravityModifierComponent
+
+
+🎯 特殊
+InteractableCrownComponent, InteractableCameraComponent, InteractableFeedFoodToPlayer, InteractableFoodVoiceModifierComponent, InteractableBatteryComponent, InteractableSetUnconsciousComponent, InteractableShowCharacterEditorComponent, InteractableShowGameCustomizerComponent, InteractableShowInviteOverlayComponent, InteractableSpawnerComponent, InteractableTeleporterComponent, InteractableTreasureChestComponent, InteractableUnlockDogBallAchievementComponent, InteractableWinComponent, InteractableLoadLevelComponent, InteractablePickupItemComponent, InteractablePlaySoundComponent, InteractableParticleComponent, InteractableNodeVisibilityComponent, InteractableEmissionEnergyCurveComponent, InteractableSpinComponent, InteractableScaleCurveComponent, InteractableExplosionComponent, InteractableChameleonBranchComponent, InteractableColliderTrackingComponent, InteractableHolderComponent
+
+
+🧪 生成效果
+GenerateBlobOnContactComponent, GenerateBridgeTrajectoryComponent, GenerateSpikeOnBounceComponent, SpawnMeshOnBounceComponent, InverseExplosionSnakeComponent
+
+
+
+十一、物理交互参数
+
+参数	说明
+BounceFromWalls	墙壁弹跳
+BounceControl	弹跳控制
+BounceSound	弹跳音效
+MaxBounceCount	最大弹跳次数
+AboveBounceThreshold	弹跳阈值
+DamagePerVelocity	速度伤害比
+VelocityThreshold	速度阈值
+ImpactThresholdRigidBodies	刚体碰撞阈值
+PickaxeDrag	镐子阻力
+PullForce	拉力
+SpawnPushForce	生成推力
+SpawnSpinForce	生成旋转力
+TorqueStrength	扭矩强度
+FloatHeight	漂浮高度
+FloatSpeed	漂浮速度
+Dampening	阻尼
+DampLinearMovement	线性运动阻尼
+GravityScale	重力缩放
+TargetGravityScale	目标重力缩放
+ClearGravity	清除重力
+_initialGravity	初始重力
+HandleGravityMovement	重力运动处理
+MinVelocity	最小速度
+MaxAngularSpeed	最大角速度
+
+
+这已经是从 DLL 中能提取的 全部内置功能 了。总结一下核心亮点：
+
+
+🎮 移动: 步行、奔跑、冲刺、滑铲、跳跃、二段跳、空中控制、滑索、传送、霍普弹跳
+⚔️ 战斗: 接触伤害、区域伤害、坠落伤害、爆炸伤害、钻头伤害、生命流失、击退、眩晕、昏迷、布娃娃
+🛡️ 生存: 生命值、治疗、击杀回血、复活(直接/雕像/水龙头)、无敌、无坠落伤害区
+🎒 物品: 30+ 种物品、背包系统、手持槽位、投掷、捕获
+🏔️ 地形: 体素破坏、15 种材质、3 种植物、4 个 Biome + 无限深层
+👾 敌人: 蝙蝠(吃/踢/爆炸)、哥布林、蠕虫、Boss、蘑菇、吐射敌人
+🐕 宠物: 完整的狗系统(叫/坐/球/颜色/救援)
+🎭 装饰: 8 个部位 × 10+ 变体 = 87 个装饰品
+🎪 直播: Crowd Control + Chaos Tricks + Twitch
+⏱️ 速通: LiveSplit 集成 + Steam 排行榜
+🐛 调试: ImGui 面板、上帝模式、自由飞行、强制种子

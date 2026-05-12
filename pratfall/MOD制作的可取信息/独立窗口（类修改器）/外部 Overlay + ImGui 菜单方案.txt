@@ -1,0 +1,1040 @@
+基于之前的逆向分析，以下是完整的外部 Overlay + ImGui 菜单方案。Pratfall 是 .NET 8 + Godot 4.6 的 DirectX 游戏，用外部覆盖窗是最干净的方式。
+
+
+
+📐 架构总览
+
+text
+text
+┌─────────────────────────────────────────────┐
+│  Pratfall.exe  (游戏窗口)                    │
+│  ┌───────────────────────────────────────┐  │
+│  │ 游戏渲染 (DirectX/Vulkan)             │  │
+│  └───────────────────────────────────────┘  │
+├─────────────────────────────────────────────┤
+│  Overlay.exe  (你的程序)                     │
+│  ┌───────────────────────────────────────┐  │
+│  │ 透明覆盖窗 + ImGui 菜单               │  │
+│  │  → 读写游戏内存                        │  │
+│  │  → 显示 ESP/道具信息                   │  │
+│  └───────────────────────────────────────┘  │
+└─────────────────────────────────────────────┘
+
+
+🏗️ 项目结构
+
+text
+text
+PratfallTrainer/
+├── CMakeLists.txt
+├── src/
+│   ├── main.cpp                  # 入口
+│   ├── overlay/
+│   │   ├── overlay_window.h/cpp  # 透明覆盖窗
+│   │   └── imgui_impl.h/cpp      # ImGui 渲染后端
+│   ├── game/
+│   │   ├── memory.h/cpp          # 内存读写
+│   │   ├── dotnet_runtime.h/cpp  # .NET 8 CoreCLR 对象解析
+│   │   ├── offsets.h             # 偏移量定义
+│   │   └── player.h/cpp          # 玩家数据结构
+│   ├── features/
+│   │   ├── item_spawner.h/cpp    # 道具生成
+│   │   ├── stats_editor.h/cpp    # 属性修改
+│   │   └── esp.h/cpp             # ESP 绘制
+│   └── ui/
+│       ├── menu.h/cpp            # ImGui 菜单布局
+│       └── theme.h/cpp           # 主题样式
+└── thirdparty/
+    ├── imgui/
+    ├── glfw/                     # 或 Win32 直接创建窗口
+    └── kiero/                    # API Hook 框架（可选）
+
+
+核心实现
+
+1. 透明覆盖窗 (Win32 + D3D11)
+
+cpp
+cpp
+// overlay/overlay_window.h
+#pragma once
+#include <Windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <string>
+#include <functional>
+
+class OverlayWindow {
+public:
+    bool Initialize(const std::string& targetWindowTitle);
+    void Shutdown();
+    bool Update(); // 同步位置到游戏窗口，返回 false 表示游戏关闭
+
+    ID3D11Device* GetDevice() const { return m_device; }
+    ID3D11DeviceContext* GetContext() const { return m_context; }
+    HWND GetHWND() const { return m_hwnd; }
+
+    // 每帧调用
+    void NewFrame();
+    void Render();
+
+private:
+    HWND m_hwnd = nullptr;
+    HWND m_targetHwnd = nullptr;
+
+    ID3D11Device* m_device = nullptr;
+    ID3D11DeviceContext* m_context = nullptr;
+    IDXGISwapChain* m_swapChain = nullptr;
+    ID3D11RenderTargetView* m_rtv = nullptr;
+
+    bool CreateDevice();
+    void CleanupDevice();
+    void CreateRenderTarget();
+    void CleanupRenderTarget();
+};
+
+// overlay/overlay_window.cpp
+#include "overlay_window.h"
+
+bool OverlayWindow::Initialize(const std::string& targetWindowTitle) {
+    // 1. 找到游戏窗口
+    m_targetHwnd = FindWindowA(nullptr, targetWindowTitle.c_str());
+    if (!m_targetHwnd) {
+        // 尝试通过类名找（Godot 窗口类名）
+        m_targetHwnd = FindWindowA("Engine", nullptr);
+        if (!m_targetHwnd) return false;
+    }
+
+    // 2. 注册覆盖窗窗口类
+    WNDCLASSEXA wc = {};
+    wc.cbSize = sizeof(WNDCLASSEXA);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(nullptr);
+    wc.lpszClassName = "PratfallOverlay";
+    RegisterClassExA(&wc);
+
+    // 3. 创建透明、穿透点击的覆盖窗
+    RECT targetRect;
+    GetWindowRect(m_targetHwnd, &targetRect);
+
+    m_hwnd = CreateWindowExA(
+        WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+        "PratfallOverlay",
+        "Overlay",
+        WS_POPUP,
+        targetRect.left, targetRect.top,
+        targetRect.right - targetRect.left,
+        targetRect.bottom - targetRect.top,
+        nullptr, nullptr, GetModuleHandleA(nullptr), nullptr
+    );
+
+    // 4. 设置透明
+    SetLayeredWindowAttributes(m_hwnd, RGB(0, 0, 0), 0, LWA_COLORKEY);
+    // 或用 DWM 模糊: DwmEnableBlurBehindWindow
+
+    ShowWindow(m_hwnd, SW_SHOW);
+
+    // 5. 创建 D3D11 设备
+    return CreateDevice();
+}
+
+bool OverlayWindow::CreateDevice() {
+    DXGI_SWAP_CHAIN_DESC sd = {};
+    sd.BufferCount = 2;
+    sd.BufferDesc.Format = DXGI_FORMAT_R8G8A8A8_UNORM;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.OutputWindow = m_hwnd;
+    sd.SampleDesc.Count = 1;
+    sd.Windowed = TRUE;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+    D3D_FEATURE_LEVEL featureLevel;
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0 };
+
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+        0, levels, 1, D3D11_SDK_VERSION,
+        &sd, &m_swapChain, &m_device, &featureLevel, &m_context
+    );
+
+    if (FAILED(hr)) return false;
+    CreateRenderTarget();
+    return true;
+}
+
+void OverlayWindow::CreateRenderTarget() {
+    ID3D11Texture2D* backBuffer;
+    m_swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backBuffer);
+    m_device->CreateRenderTargetView(backBuffer, nullptr, &m_rtv);
+    backBuffer->Release();
+}
+
+bool OverlayWindow::Update() {
+    if (!IsWindow(m_targetHwnd)) return false; // 游戏已关闭
+
+    // 同步位置和大小
+    RECT rect;
+    GetWindowRect(m_targetHwnd, &rect);
+    SetWindowPos(m_hwnd, HWND_TOPMOST,
+        rect.left, rect.top,
+        rect.right - rect.left, rect.bottom - rect.top,
+        SWP_NOACTIVATE);
+
+    // 使覆盖窗始终在游戏之上但不抢焦点
+    SetForegroundWindow(m_targetHwnd);
+
+    return true;
+}
+
+void OverlayWindow::NewFrame() {
+    // 清屏为纯黑（透明色）
+    float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    m_context->OMSetRenderTargets(1, &m_rtv, nullptr);
+    m_context->ClearRenderTargetView(m_rtv, clearColor);
+}
+
+void OverlayWindow::Render() {
+    m_swapChain->Present(1, 0);
+}
+
+void OverlayWindow::Shutdown() {
+    CleanupRenderTarget();
+    if (m_swapChain) { m_swapChain->Release(); m_swapChain = nullptr; }
+    if (m_context) { m_context->Release(); m_context = nullptr; }
+    if (m_device) { m_device->Release(); m_device = nullptr; }
+    if (m_hwnd) { DestroyWindow(m_hwnd); m_hwnd = nullptr; }
+    UnregisterClassA("PratfallOverlay", GetModuleHandleA(nullptr));
+}
+
+void OverlayWindow::CleanupRenderTarget() {
+    if (m_rtv) { m_rtv->Release(); m_rtv = nullptr; }
+}
+
+
+2. .NET 8 CoreCLR 内存解析器
+
+这是最关键的部分。Pratfall 用 .NET 8，需要解析托管堆：
+
+
+cpp
+cpp
+// game/dotnet_runtime.h
+#pragma once
+#include <Windows.h>
+#include <TlHelp32.h>
+#include <cstdint>
+#include <vector>
+#include <string>
+#include <unordered_map>
+
+// .NET 8 对象头布局
+struct ManagedObjectHeader {
+    uintptr_t methodTable;  // MethodTable* (类型元数据指针)
+    // 同步块索引在 methodTable 的高位或负偏移
+};
+
+// .NET 字符串布局 (System.String)
+struct ManagedString {
+    uintptr_t methodTable;   // 0x00
+    int32_t   syncBlock;     // 0x08 (或在 methodTable 高位)
+    int32_t   length;        // 0x0C
+    wchar_t   chars[1];      // 0x10  UTF-16 数据
+};
+
+class DotNetRuntime {
+public:
+    bool Attach(DWORD processId);
+    void Detach();
+
+    // 读取进程内存
+    bool Read(uintptr_t address, void* buffer, size_t size) const;
+    template<typename T>
+    T Read(uintptr_t address) const {
+        T value{};
+        Read(address, &value, sizeof(T));
+        return value;
+    }
+
+    // 写入进程内存
+    bool Write(uintptr_t address, const void* buffer, size_t size) const;
+    template<typename T>
+    bool Write(uintptr_t address, const T& value) const {
+        return Write(address, &value, sizeof(T));
+    }
+
+    // .NET 字符串读取
+    std::wstring ReadManagedString(uintptr_t stringObjAddr) const;
+
+    // 扫描托管堆找对象
+    struct ScannedObject {
+        uintptr_t address;
+        uintptr_t methodTable;
+    };
+    std::vector<ScannedObject> ScanHeap() const;
+
+    // 通过 MethodTable 特征找特定类型
+    std::vector<uintptr_t> FindObjectsByMethodTable(uintptr_t methodTable) const;
+
+    // 模式搜索（搜字节序列）
+    std::vector<uintptr_t> PatternScan(const std::string& pattern,
+                                        const std::string& mask) const;
+
+    // 获取模块基址
+    uintptr_t GetModuleBase(const std::string& moduleName) const;
+    size_t GetModuleSize(const std::string& moduleName) const;
+
+    HANDLE GetProcessHandle() const { return m_processHandle; }
+
+private:
+    HANDLE m_processHandle = nullptr;
+    DWORD m_processId = 0;
+
+    // .NET 8 GC 堆段信息
+    struct HeapSegment {
+        uintptr_t start;
+        uintptr_t end;
+        uintptr_t current;
+    };
+    std::vector<HeapSegment> m_heapSegments;
+
+    bool DiscoverHeapSegments();
+};
+
+// game/dotnet_runtime.cpp
+#include "dotnet_runtime.h"
+#include <psapi.h>
+
+bool DotNetRuntime::Attach(DWORD processId) {
+    m_processId = processId;
+    m_processHandle = OpenProcess(
+        PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION,
+        FALSE, processId
+    );
+    if (!m_processHandle) return false;
+
+    return DiscoverHeapSegments();
+}
+
+void DotNetRuntime::Detach() {
+    if (m_processHandle) {
+        CloseHandle(m_processHandle);
+        m_processHandle = nullptr;
+    }
+}
+
+bool DotNetRuntime::Read(uintptr_t address, void* buffer, size_t size) const {
+    SIZE_T bytesRead;
+    return ReadProcessMemory(m_processHandle, (LPCVOID)address, buffer, size, &bytesRead)
+           && bytesRead == size;
+}
+
+bool DotNetRuntime::Write(uintptr_t address, const void* buffer, size_t size) const {
+    SIZE_T bytesWritten;
+    return WriteProcessMemory(m_processHandle, (LPVOID)address, buffer, size, &bytesWritten)
+           && bytesWritten == size;
+}
+
+std::wstring DotNetRuntime::ReadManagedString(uintptr_t stringObjAddr) const {
+    // .NET 8 String 布局: [MethodTable(8)] [length(4)] [chars...]
+    int32_t length = Read<int32_t>(stringObjAddr + 0x0C);
+    if (length <= 0 || length > 10000) return L"";
+
+    std::vector<wchar_t> chars(length);
+    if (!Read(stringObjAddr + 0x10, chars.data(), length * sizeof(wchar_t))) {
+        return L"";
+    }
+    return std::wstring(chars.begin(), chars.end());
+}
+
+uintptr_t DotNetRuntime::GetModuleBase(const std::string& moduleName) const {
+    HMODULE modules[1024];
+    DWORD cbNeeded;
+    if (EnumProcessModules(m_processHandle, modules, sizeof(modules), &cbNeeded)) {
+        for (DWORD i = 0; i < cbNeeded / sizeof(HMODULE); i++) {
+            char name[MAX_PATH];
+            if (GetModuleBaseNameA(m_processHandle, modules[i], name, MAX_PATH)) {
+                if (_stricmp(name, moduleName.c_str()) == 0) {
+                    return (uintptr_t)modules[i];
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+bool DotNetRuntime::DiscoverHeapSegments() {
+    // .NET 8 GC 堆通过 coreclr.dll 的 GCHeap 暴露
+    // 实际实现需要通过调试接口或模式搜索找到 GC 堆指针
+    // 这里用简化的内存区域扫描
+
+    MEMORY_BASIC_INFORMATION mbi;
+    uintptr_t addr = 0;
+
+    while (VirtualQueryEx(m_processHandle, (LPCVOID)addr, &mbi, sizeof(mbi))) {
+        if (mbi.State == MEM_COMMIT &&
+            (mbi.Protect == PAGE_READWRITE || mbi.Protect == PAGE_EXECUTE_READWRITE)) {
+
+            // 托管堆通常在较大的连续区域
+            if (mbi.RegionSize > 0x100000) { // > 1MB
+                HeapSegment seg;
+                seg.start = (uintptr_t)mbi.BaseAddress;
+                seg.end = seg.start + mbi.RegionSize;
+                seg.current = seg.start;
+                m_heapSegments.push_back(seg);
+            }
+        }
+        addr = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+    }
+    return !m_heapSegments.empty();
+}
+
+std::vector<DotNetRuntime::ScannedObject> DotNetRuntime::ScanHeap() const {
+    std::vector<ScannedObject> objects;
+
+    for (const auto& seg : m_heapSegments) {
+        // 扫描指针对齐的地址（8 字节对齐）
+        const size_t chunkSize = 0x10000; // 64KB 一块
+        std::vector<uint8_t> buffer(chunkSize);
+
+        for (uintptr_t addr = seg.start; addr < seg.end; addr += chunkSize) {
+            size_t toRead = min(chunkSize, seg.end - addr);
+            if (!Read(addr, buffer.data(), toRead)) continue;
+
+            for (size_t i = 0; i < toRead; i += sizeof(uintptr_t)) {
+                uintptr_t potentialMT = *reinterpret_cast<uintptr_t*>(buffer.data() + i);
+
+                // MethodTable 特征检查:
+                // 1. 非空
+                // 2. 在合理地址范围
+                // 3. 指向可读内存
+                if (potentialMT == 0 || potentialMT < 0x10000) continue;
+
+                // 简单启发式：检查 MethodTable 指向的内存是否可读
+                // 实际应检查 ComponentSize、Flags 等字段
+                uintptr_t objAddr = addr + i;
+                objects.push_back({ objAddr, potentialMT });
+            }
+        }
+    }
+    return objects;
+}
+
+
+3. 游戏偏移量定义
+
+cpp
+cpp
+// game/offsets.h
+#pragma once
+#include <cstdint>
+
+// ============================================================
+// Pratfall 偏移量表
+// 从逆向分析得出，需要根据游戏版本更新
+// 构建哈希: 244db8ea (2026-05-04)
+// ============================================================
+
+namespace Offsets {
+    // Pratfall.dll 模块基址（运行时加载地址，需要动态获取）
+    // 所有偏移相对于 Pratfall.dll 基址
+
+    // --- 玩家系统 ---
+    namespace Player {
+        // PlayerManager 单例（通过静态字段或全局实例访问）
+        constexpr uintptr_t PlayerManager_Instance = 0x0;   // TODO: 需要实际扫描
+
+        // PlayerManager 字段偏移
+        constexpr uintptr_t CurrentHealth          = 0x0;    // float
+        constexpr uintptr_t MaxHealth              = 0x0;    // float
+        constexpr uintptr_t FoodValue              = 0x0;    // float
+        constexpr uintptr_t MaxFoodValue           = 0x0;    // float
+        constexpr uintptr_t IsHoldingItem          = 0x0;    // bool
+        constexpr uintptr_t CurrentInteractable    = 0x0;    // ptr -> InteractableComponent
+        constexpr uintptr_t InventorySlots         = 0x0;    // ptr -> SlotArray
+        constexpr uintptr_t CurrentSelectedSlot    = 0x0;    // int
+        constexpr uintptr_t IsUnconscious          = 0x0;    // bool
+        constexpr uintptr_t IsRagdollEnabled       = 0x0;    // bool
+        constexpr uintptr_t PlayerPosition         = 0x0;    // Vector3
+    }
+
+    // --- 道具 ID 枚举 ---
+    namespace ItemID {
+        // 食物
+        constexpr int FoodHam           = 200;
+        constexpr int FoodCannedTuna    = 201;
+        constexpr int FoodMilk          = 202;
+        constexpr int FoodFreezePop     = 203;
+        constexpr int FoodGrapeJuice    = 204;
+        constexpr int FoodDeepDishPizza = 205;
+        constexpr int FoodSqueakers     = 206;
+
+        // 消耗品
+        constexpr int Dingus            = 300;
+        constexpr int ArchBean          = 301;
+        constexpr int TrineBean         = 302;
+        constexpr int SproutPod         = 303;
+        constexpr int FoamJar           = 304;
+        constexpr int CheeseBomb        = 305;
+        constexpr int CloudBomb         = 306;
+        constexpr int Bomb              = 308;
+        constexpr int BeachBomb         = 309;
+        constexpr int BoomStick         = 310;
+        constexpr int TimeBomb          = 311;
+        constexpr int PopFrog           = 312;
+        constexpr int LongRangeWarp     = 313;
+        constexpr int Extractor         = 314;
+        constexpr int Megaphone         = 315;
+        constexpr int FlareGun          = 316;
+        constexpr int DrillLauncher     = 317;
+        constexpr int FoamCannon        = 318;
+        constexpr int BeamBlaster       = 319;
+        constexpr int ZiplineLauncher   = 320;
+    }
+
+    // --- 材质 ID ---
+    namespace MaterialID {
+        constexpr int Stone     = 400;
+        constexpr int Crystals  = 401;
+        constexpr int RockHard  = 402;
+        constexpr int Foam      = 405;
+        constexpr int Rubber    = 406;
+        constexpr int Bridge    = 407;
+        constexpr int Lava      = 408;
+        constexpr int Explosive = 411;
+    }
+}
+
+// ============================================================
+// 如何找到实际偏移量
+// ============================================================
+/*
+步骤 1: 找 Pratfall.dll 基址
+  - CE 附加 Pratfall.exe
+  - Memory View → Modules → 找 Pratfall.dll 的基址
+
+步骤 2: 搜玩家生命值
+  - CE 搜 Float，受伤后搜变化值
+  - 得到地址后，计算: offset = address - pratfall.dll_base
+
+步骤 3: 验证字段布局
+  - 用 ReClass.NET 读取对象结构
+  - .NET 对象: [MethodTable(8)] [字段...]
+  - 从已知字段推算相邻字段偏移
+
+步骤 4: 静态分析辅助
+  - 用 ilspycmd 反编译 Pratfall.dll
+  - 查看 PlayerManager 类的字段声明顺序
+  - .NET 字段按声明顺序排列（有对齐填充）
+*/
+
+
+4. ImGui 菜单界面
+
+cpp
+cpp
+// ui/menu.h
+#pragma once
+#include "imgui.h"
+#include "../game/dotnet_runtime.h"
+#include "../game/offsets.h"
+
+class TrainerMenu {
+public:
+    void Initialize(DotNetRuntime* runtime);
+    void Render();
+
+    bool IsVisible() const { return m_visible; }
+    void Toggle() { m_visible = !m_visible; }
+
+private:
+    DotNetRuntime* m_runtime = nullptr;
+    bool m_visible = true;
+    int m_selectedTab = 0;
+
+    // 功能状态
+    struct {
+        bool godMode = false;
+        bool infiniteFood = false;
+        bool noClip = false;
+        float speedMultiplier = 1.0f;
+        float gravityMultiplier = 1.0f;
+    } m_features;
+
+    // 道具生成
+    int m_selectedItemID = 308; // 默认炸弹
+    int m_selectedSlot = 0;
+
+    void RenderTabPlayer();
+    void RenderTabItems();
+    void RenderTabWorld();
+    void RenderTabMisc();
+
+    // 读取玩家数据
+    float ReadHealth();
+    void WriteHealth(float value);
+    float ReadFood();
+    void WriteFood(float value);
+};
+
+// ui/menu.cpp
+#include "menu.h"
+#include "theme.h"
+
+void TrainerMenu::Initialize(DotNetRuntime* runtime) {
+    m_runtime = runtime;
+    SetupTheme();
+}
+
+void TrainerMenu::Render() {
+    if (!m_visible) return;
+
+    ImGui::SetNextWindowSize(520, 480, ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Pratfall Trainer##Main", &m_visible,
+                     ImGuiWindowFlags_NoCollapse)) {
+
+        // 标签页
+        if (ImGui::BeginTabBar("##Tabs")) {
+            if (ImGui::BeginTabItem("Player"))  { RenderTabPlayer();  ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Items"))   { RenderTabItems();   ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("World"))   { RenderTabWorld();   ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Misc"))    { RenderTabMisc();    ImGui::EndTabItem(); }
+            ImGui::EndTabBar();
+        }
+    }
+    ImGui::End();
+}
+
+void TrainerMenu::RenderTabPlayer() {
+    float health = ReadHealth();
+    float food = ReadFood();
+
+    ImGui::Text("Health: %.1f", health);
+    if (ImGui::SliderFloat("##Health", &health, 0, 100)) {
+        WriteHealth(health);
+    }
+
+    ImGui::Text("Food:   %.1f", food);
+    if (ImGui::SliderFloat("##Food", &food, 0, 100)) {
+        WriteFood(food);
+    }
+
+    ImGui::Separator();
+
+    ImGui::Checkbox("God Mode (Lock Health)", &m_features.godMode);
+    ImGui::Checkbox("Infinite Food", &m_features.infiniteFood);
+
+    ImGui::Separator();
+    ImGui::Text("Movement");
+    ImGui::SliderFloat("Speed Multiplier", &m_features.speedMultiplier, 0.1f, 5.0f);
+    ImGui::SliderFloat("Gravity Multiplier", &m_features.gravityMultiplier, 0.0f, 3.0f);
+
+    if (ImGui::Button("Revive Self")) {
+        // 写入 Revive 标志
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear Unconscious")) {
+        // 写入 IsUnconscious = false
+    }
+}
+
+void TrainerMenu::RenderTabItems() {
+    ImGui::Text("=== Inventory Editor ===");
+
+    // 道具选择器
+    struct ItemEntry { int id; const char* name; const char* category; };
+    static const ItemEntry items[] = {
+        // 食物
+        {200, "Ham",              "Food"},
+        {201, "Canned Tuna",      "Food"},
+        {202, "Milk",             "Food"},
+        {203, "Freeze Pop",       "Food"},
+        {204, "Grape Juice",      "Food"},
+        {205, "Deep Dish Pizza",  "Food"},
+        {206, "Squeakers",        "Food"},
+        // 消耗品
+        {300, "Dingus",           "Consumable"},
+        {301, "Arch Bean",        "Magic Bean"},
+        {302, "Trine Bean",       "Magic Bean"},
+        {303, "Sprout Pod",       "Magic Bean"},
+        {304, "Foam Jar",         "Throwable"},
+        {305, "Cheese Bomb",      "Throwable"},
+        {306, "Cloud Bomb",       "Throwable"},
+        {308, "Bomb",             "Throwable"},
+        {309, "Beach Bomb",       "Throwable"},
+        {310, "Boom Stick",       "Throwable"},
+        {311, "Time Bomb",        "Throwable"},
+        {312, "Pop Frog",         "Throwable"},
+        {313, "Long Range Warp",  "Utility"},
+        {314, "Extractor",        "Tool"},
+        {315, "Megaphone",        "Tool"},
+        {316, "Flare Gun",        "Weapon"},
+        {317, "Drill Launcher",   "Weapon"},
+        {318, "Foam Cannon",      "Weapon"},
+        {319, "Beam Blaster",     "Weapon"},
+        {320, "Zipline Launcher", "Utility"},
+    };
+
+    // 分类过滤
+    static int categoryFilter = 0;
+    const char* categories[] = {"All", "Food", "Consumable", "Magic Bean",
+                                 "Throwable", "Weapon", "Tool", "Utility"};
+    ImGui::Combo("Category", &categoryFilter, categories, IM_ARRAYSIZE(categories));
+
+    // 道具列表
+    if (ImGui::BeginChild("##ItemList", ImVec2(0, 200), true)) {
+        for (const auto& item : items) {
+            if (categoryFilter > 0 &&
+                strcmp(item.category, categories[categoryFilter]) != 0)
+                continue;
+
+            bool selected = (m_selectedItemID == item.id);
+            if (ImGui::Selectable(
+                (std::string(item.name) + " [ID:" + std::to_string(item.id) + "]").c_str(),
+                selected)) {
+                m_selectedItemID = item.id;
+            }
+        }
+    }
+    ImGui::EndChild();
+
+    // 槽位选择
+    ImGui::SliderInt("Slot", &m_selectedSlot, 0, 4);
+
+    if (ImGui::Button("Give Item to Slot", ImVec2(-1, 30))) {
+        // 方法 1: 直接写内存修改背包槽位
+        // 方法 2: 调用游戏函数 GiveItemToPlayer
+
+        // TODO: 实际写入逻辑
+        // uintptr_t slotAddr = GetInventorySlotAddress(m_selectedSlot);
+        // m_runtime->Write<int>(slotAddr, m_selectedItemID);
+    }
+
+    ImGui::Separator();
+    ImGui::Text("=== Quick Give ===");
+
+    // 快速给予按钮
+    if (ImGui::Button("x10 Bomb"))        { /* 给 10 个炸弹 */ }
+    ImGui::SameLine();
+    if (ImGui::Button("x5 All Beans"))    { /* 给 5 个每种豆 */ }
+    ImGui::SameLine();
+    if (ImGui::Button("All Food x99"))    { /* 满食物 */ }
+
+    if (ImGui::Button("Drill Launcher"))  { /* 给钻头发射器 */ }
+    ImGui::SameLine();
+    if (ImGui::Button("Beam Blaster"))    { /* 给光束枪 */ }
+    ImGui::SameLine();
+    if (ImGui::Button("Zipline Launcher")){ /* 给滑索 */ }
+}
+
+void TrainerMenu::RenderTabWorld() {
+    ImGui::Text("=== Material Editor ===");
+    ImGui::Text("Replace terrain material around player");
+
+    static int materialID = 406; // Rubber
+    const char* materialNames[] = {
+        "Stone (400)", "Crystals (401)", "Rock Hard (402)",
+        "Rock Soft (403)", "Ice (404)", "Foam (405)",
+        "Rubber (406)", "Bridge (407)", "Lava (408)",
+        "Obsidian (409)", "Explosive (411)", "Snow (412)",
+        "Clouds (413)", "Carpet (414)"
+    };
+    static int matIndex = 6;
+    ImGui::Combo("Material", &matIndex, materialNames, IM_ARRAYSIZE(materialNames));
+
+    if (ImGui::Button("Replace Surrounding")) {
+        // 调用 ChangeMaterialAt 或直接写体素数据
+    }
+
+    ImGui::Separator();
+    ImGui::Text("=== Biome Control ===");
+    if (ImGui::Button("Skip to Biome 2")) { /* 写当前深度 */ }
+    ImGui::SameLine();
+    if (ImGui::Button("Skip to Biome 3")) { /* 写当前深度 */ }
+
+    ImGui::Separator();
+    ImGui::Text("=== Spawn Entities ===");
+    if (ImGui::Button("Spawn Goblin"))     { /* 触发 GoblinSpawn */ }
+    ImGui::SameLine();
+    if (ImGui::Button("Spawn Worm"))       { /* 触发 WormSpawn */ }
+    ImGui::SameLine();
+    if (ImGui::Button("Spawn Treasure"))   { /* 触发宝箱生成 */ }
+}
+
+void TrainerMenu::RenderTabMisc() {
+    ImGui::Text("=== Debug ===");
+
+    // 显示游戏信息
+    static uintptr_t pratfallBase = m_runtime->GetModuleBase("Pratfall.dll");
+    ImGui::Text("Pratfall.dll base: 0x%llX", pratfallBase);
+    ImGui::Text("Process ID: %d", GetCurrentProcessId());
+
+    ImGui::Separator();
+
+    // 偏移量扫描助手
+    ImGui::Text("=== Offset Scanner ===");
+    static float scanValue = 100.0f;
+    ImGui::InputFloat("Known Value", &scanValue);
+    if (ImGui::Button("Scan for Float")) {
+        // CE-like 扫描：在 Pratfall.dll 地址范围内搜 float 值
+    }
+
+    ImGui::Separator();
+
+    // 截图/GIF
+    if (ImGui::Button("Take Screenshot")) {
+        // 触发游戏内截图
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Toggle GIF Recorder")) {
+        // 触发 GifRecorder
+    }
+}
+
+float TrainerMenu::ReadHealth() {
+    // TODO: 实际偏移量
+    // uintptr_t base = m_runtime->GetModuleBase("Pratfall.dll");
+    // uintptr_t playerAddr = m_runtime->Read<uintptr_t>(base + Offsets::Player::PlayerManager_Instance);
+    // return m_runtime->Read<float>(playerAddr + Offsets::Player::CurrentHealth);
+    return 0.0f;
+}
+
+void TrainerMenu::WriteHealth(float value) {
+    // TODO: 同上
+}
+
+float TrainerMenu::ReadFood() { return 0.0f; }
+void TrainerMenu::WriteFood(float value) {}
+
+
+5. ImGui 主题
+
+cpp
+cpp
+// ui/theme.h
+#pragma once
+#include "imgui.h"
+
+inline void SetupTheme() {
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 8.0f;
+    style.FrameRounding = 4.0f;
+    style.GrabRounding = 4.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.WindowPadding = ImVec2(12, 12);
+    style.ItemSpacing = ImVec2(8, 6);
+
+    ImVec4* colors = style.Colors;
+    colors[ImGuiCol_WindowBg]        = ImVec4(0.08f, 0.08f, 0.12f, 0.94f);
+    colors[ImGuiCol_Border]          = ImVec4(0.40f, 0.20f, 0.80f, 0.50f);
+    colors[ImGuiCol_TitleBg]         = ImVec4(0.12f, 0.08f, 0.20f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]   = ImVec4(0.20f, 0.12f, 0.40f, 1.00f);
+    colors[ImGuiCol_Tab]             = ImVec4(0.15f, 0.10f, 0.30f, 1.00f);
+    colors[ImGuiCol_TabHovered]      = ImVec4(0.40f, 0.20f, 0.80f, 1.00f);
+    colors[ImGuiCol_TabActive]       = ImVec4(0.30f, 0.15f, 0.60f, 1.00f);
+    colors[ImGuiCol_Button]          = ImVec4(0.25f, 0.12f, 0.50f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]   = ImVec4(0.35f, 0.20f, 0.70f, 1.00f);
+    colors[ImGuiCol_ButtonActive]    = ImVec4(0.45f, 0.25f, 0.85f, 1.00f);
+    colors[ImGuiCol_CheckMark]       = ImVec4(0.80f, 0.40f, 1.00f, 1.00f);
+    colors[ImGuiCol_SliderGrab]      = ImVec4(0.60f, 0.30f, 0.90f, 1.00f);
+    colors[ImGuiCol_FrameBg]         = ImVec4(0.12f, 0.10f, 0.20f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]  = ImVec4(0.18f, 0.14f, 0.30f, 1.00f);
+}
+
+
+6. 主程序入口
+
+cpp
+cpp
+// main.cpp
+#include <Windows.h>
+#include <thread>
+#include <chrono>
+#include <cstdio>
+
+#include "overlay/overlay_window.h"
+#include "game/dotnet_runtime.h"
+#include "ui/menu.h"
+
+#include "imgui.h"
+#include "imgui_impl_win32.h"
+#include "imgui_impl_dx11.h"
+
+// ImGui Win32 消息处理
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
+    HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+LRESULT CALLBACK OverlayWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
+        return true;
+    return DefWindowProcA(hWnd, msg, wParam, lParam);
+}
+
+int main() {
+    // 1. 找到游戏进程
+    DWORD pid = 0;
+    while (pid == 0) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        PROCESSENTRY32 pe = { sizeof(pe) };
+        if (Process32First(snap, &pe)) {
+            do {
+                if (_stricmp(pe.szExeFile, "Pratfall.exe") == 0) {
+                    pid = pe.th32ProcessID;
+                    break;
+                }
+            } while (Process32Next(snap, &pe));
+        }
+        CloseHandle(snap);
+        if (pid == 0) {
+            printf("[*] Waiting for Pratfall.exe...\n");
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+    }
+    printf("[+] Found Pratfall.exe (PID: %d)\n", pid);
+
+    // 2. 附加到游戏进程
+    DotNetRuntime runtime;
+    if (!runtime.Attach(pid)) {
+        printf("[-] Failed to attach to process\n");
+        return 1;
+    }
+    printf("[+] Attached to process\n");
+
+    // 3. 创建覆盖窗
+    OverlayWindow overlay;
+    if (!overlay.Initialize("Pratfall")) {
+        printf("[-] Failed to create overlay\n");
+        return 1;
+    }
+    printf("[+] Overlay created\n");
+
+    // 4. 初始化 ImGui
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr; // 不保存布局
+
+    // 加载字体
+    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.0f);
+
+    ImGui_ImplWin32_Init(overlay.GetHWND());
+    ImGui_ImplDX11_Init(overlay.GetDevice(), overlay.GetContext());
+
+    // 设置窗口过程
+    SetWindowLongPtrA(overlay.GetHWND(), GWLP_WNDPROC, (LONG_PTR)OverlayWndProc);
+
+    // 5. 初始化菜单
+    TrainerMenu menu;
+    menu.Initialize(&runtime);
+
+    // 6. 主循环
+    printf("[+] Running. Press INSERT to toggle menu, END to exit.\n");
+
+    bool running = true;
+    while (running) {
+        // 处理 Windows 消息
+        MSG msg;
+        while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { running = false; break; }
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+
+        // 检查游戏是否还在
+        if (!overlay.Update()) {
+            printf("[-] Game closed\n");
+            break;
+        }
+
+        // 热键
+        if (GetAsyncKeyState(VK_INSERT) & 1) menu.Toggle();
+        if (GetAsyncKeyState(VK_END) & 1)     running = false;
+
+        // 如果菜单可见，让覆盖窗接收输入
+        if (menu.IsVisible()) {
+            SetWindowLongPtrA(overlay.GetHWND(), GWL_EXSTYLE,
+                WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW);
+        } else {
+            SetWindowLongPtrA(overlay.GetHWND(), GWL_EXSTYLE,
+                WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW);
+        }
+
+        // ImGui 帧
+        ImGui_ImplDX11_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+
+        // God Mode 持续锁血
+        // if (m_features.godMode) { WriteHealth(100.0f); }
+
+        menu.Render();
+
+        // 渲染
+        overlay.NewFrame();
+        ImGui::Render();
+        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        overlay.Render();
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1)); // ~1000 FPS cap
+    }
+
+    // 清理
+    ImGui_ImplDX11_Shutdown();
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+    overlay.Shutdown();
+    runtime.Detach();
+
+    return 0;
+}
+
+
+7. CMakeLists.txt
+
+cmake
+cmake
+cmake_minimum_required(VERSION 3.20)
+project(PratfallTrainer LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# ImGui
+add_library(imgui STATIC
+    thirdparty/imgui/imgui.cpp
+    thirdparty/imgui/imgui_demo.cpp
+    thirdparty/imgui/imgui_draw.cpp
+    thirdparty/imgui/imgui_tables.cpp
+    thirdparty/imgui/imgui_widgets.cpp
+    thirdparty/imgui/imgui_impl_win32.cpp
+    thirdparty/imgui/imgui_impl_dx11.cpp
+)
+target_include_directories(imgui PUBLIC thirdparty/imgui)
+
+# 主程序
+add_executable(PratfallTrainer WIN32
+    src/main.cpp
+    src/overlay/overlay_window.cpp
+    src/game/dotnet_runtime.cpp
+    src/ui/menu.cpp
+)
+target_link_libraries(PratfallTrainer PRIVATE
+    imgui
+    d3d11 dxgi
+    psapi
+)
+target_compile_definitions(PratfallTrainer PRIVATE
+    UNICODE _UNICODE
+    WIN32_LEAN_AND_MEAN
+)
+
+
+🔑 关键要点
+
+输入切换：菜单可见时去掉 WS_EX_TRANSPARENT 使 ImGui 能接收鼠标，隐藏时加回穿透点击。
+
+
+性能：外部覆盖窗不 hook 游戏渲染管线，零性能影响，最安全。
+
+
+核心难点：偏移量需要你自己用 CE 扫描确认 — 我给的枚举表是静态代码分析结果，运行时地址每次启动都变，需要通过 Pattern Scan 或 CE 找到实际偏移后填入 offsets.h。

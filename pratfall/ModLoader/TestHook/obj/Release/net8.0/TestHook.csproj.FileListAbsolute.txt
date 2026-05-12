@@ -1,0 +1,11 @@
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\bin\Release\net8.0\TestHook.deps.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\bin\Release\net8.0\TestHook.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\bin\Release\net8.0\TestHook.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\TestHook.GeneratedMSBuildEditorConfig.editorconfig
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\TestHook.AssemblyInfoInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\TestHook.AssemblyInfo.cs
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\TestHook.csproj.CoreCompileInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\TestHook.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\refint\TestHook.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\TestHook.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\TestHook\obj\Release\net8.0\ref\TestHook.dll

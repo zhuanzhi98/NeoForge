@@ -1,0 +1,132 @@
+📁 项目结构 (19 个文件, 1542 行代码)
+
+text
+text
+pratfall-mod-loader/
+├── PratfallMod.sln                    # 解决方案
+├── README.md                          # 完整文档
+├── build.bat / build.ps1              # 构建脚本
+├── create-mod.ps1                     # 新建 mod 模板工具
+├── .gitignore
+│
+├── ModAPI/                            # 共享 API 库 (mod 开发者引用)
+│   ├── ModAPI.csproj
+│   ├── IMod.cs                        # Mod 接口 (40 行)
+│   ├── ModContext.cs                  # 核心 API: Patch/反射/类型查找 (235 行)
+│   └── GameAPI.cs                     # 游戏常量: 物品/装饰/统计/事件 ID (264 行)
+│
+├── ModLoader/                         # 启动器
+│   ├── ModLoader.csproj
+│   ├── Program.cs                     # 入口 (127 行)
+│   └── Core/
+│       ├── GameLocator.cs             # 自动查找游戏目录 (111 行)
+│       ├── GameAssemblyLoadContext.cs  # 程序集加载上下文 (102 行)
+│       └── ModManager.cs             # Mod 管理器 (333 行)
+│
+├── ExampleMod/                        # 示例 Mod
+│   ├── ExampleMod.csproj
+│   └── ExampleMod.cs                 # 跳跃增强/无限生命/物品日志 (192 行)
+│
+├── CosmeticUnlocker/                  # 装饰解锁器 Mod
+│   ├── CosmeticUnlocker.csproj
+│   └── CosmeticUnlocker.cs           # 解锁全部 87 个装饰 (138 行)
+│
+├── mods/                              # 放 mod DLL 的目录
+└── lib/                               # 放 Harmony DLL 的目录
+
+
+🔧 使用方法
+
+玩家安装
+
+powershell
+powershell
+# 1. 构建 (或下载 Release)
+./build.ps1
+
+# 2. 复制到游戏目录
+Copy-Item -Recurse build/loader/ "D:\Steam\steamapps\common\Pratfall\ModLoader"
+
+# 3. 运行
+cd "D:\Steam\steamapps\common\Pratfall\ModLoader"
+.\PratfallModLoader.exe
+
+开发者创建新 Mod
+
+powershell
+powershell
+# 一键创建新 mod 项目
+./create-mod.ps1 -Name "MyCoolMod" -Author "YourName"
+
+# 编辑 MyCoolMod/MyCoolMod.cs，添加 Harmony 补丁
+# 构建
+dotnet build MyCoolMod/MyCoolMod.csproj -c Release -o build/loader/mods
+
+
+🎯 核心 API 示例
+
+csharp
+csharp
+public class MyMod : IMod
+{
+    public string Name => "My Mod";
+    public string Version => "1.0.0";
+    public string Author => "Me";
+
+    public void OnLoad(ModContext ctx)
+    {
+        // 按名称 patch 任意方法
+        ctx.Patch("FirstPersonMovementComponent", "Jump",
+            postfix: new HarmonyMethod(GetType(), nameof(JumpPostfix)));
+
+        // 读取游戏内部字段
+        var health = ctx.GetField<float>(playerInstance, "_currentHealth");
+
+        // 写入游戏内部字段
+        ctx.SetField(playerInstance, "_currentHealth", 100f);
+
+        // 调用游戏内部方法
+        ctx.CallMethod(playerInstance, "ResetHealth");
+
+        // 查找任意类型
+        var type = ctx.FindType("PlayerCosmeticsComponent");
+
+        // 访问游戏 API 常量
+        string itemId = GameAPI.ItemIds.DrillLauncher;
+        string[] allHats = GameAPI.CosmeticIds.AllHats;
+    }
+
+    static void JumpPostfix(object __instance)
+    {
+        // __instance = FirstPersonMovementComponent 实例
+        var rb = __instance.GetType()
+            .GetField("_rigidBody", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?.GetValue(__instance) as Godot.RigidBody3D;
+        rb?.ApplyCentralImpulse(new Godot.Vector3(0, 15f, 0)); // 二段跳
+    }
+}
+
+
+📋 已内置的常量 (从反编译提取)
+
+30+ 物品 ID (GameAPI.ItemIds.*)
+87 个装饰 ID (GameAPI.CosmeticIds.*)
+37 个统计 ID (GameAPI.StatIds.*)
+20+ 事件 ID (GameAPI.EventIds.*)
+全部 Component/Manager/Interactable 类型快捷访问
+
+
+🏗️ 构建产物
+
+text
+text
+build/loader/
+├── PratfallModLoader.exe      # 启动器
+├── lib/
+│   └── 0Harmony.dll           # Harmony 运行时
+└── mods/
+    ├── ExampleMod.dll          # 示例 mod
+    ├── CosmeticUnlocker.dll    # 装饰解锁器
+    └── (你的 mod).dll          # 放这里
+
+玩家只需把 build/loader/ 复制到游戏目录旁，放入 mod DLL，运行 PratfallModLoader.exe 即可。

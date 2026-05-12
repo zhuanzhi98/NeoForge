@@ -1,0 +1,14 @@
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\bin\Release\net8.0\CosmeticUnlocker.deps.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\bin\Release\net8.0\CosmeticUnlocker.runtimeconfig.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\bin\Release\net8.0\CosmeticUnlocker.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\bin\Release\net8.0\CosmeticUnlocker.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.csproj.AssemblyReference.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.GeneratedMSBuildEditorConfig.editorconfig
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.AssemblyInfoInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.AssemblyInfo.cs
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.csproj.CoreCompileInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\refint\CosmeticUnlocker.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\CosmeticUnlocker.genruntimeconfig.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\CosmeticUnlocker\obj\Release\net8.0\ref\CosmeticUnlocker.dll

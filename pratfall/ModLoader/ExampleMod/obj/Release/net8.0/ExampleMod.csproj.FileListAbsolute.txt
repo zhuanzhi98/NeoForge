@@ -1,0 +1,14 @@
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\bin\Release\net8.0\ExampleMod.deps.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\bin\Release\net8.0\ExampleMod.runtimeconfig.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\bin\Release\net8.0\ExampleMod.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\bin\Release\net8.0\ExampleMod.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.csproj.AssemblyReference.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.GeneratedMSBuildEditorConfig.editorconfig
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.AssemblyInfoInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.AssemblyInfo.cs
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.csproj.CoreCompileInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\refint\ExampleMod.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ExampleMod.genruntimeconfig.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\ExampleMod\obj\Release\net8.0\ref\ExampleMod.dll

@@ -1,0 +1,14 @@
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\bin\Release\net8.0\PratfallModHook.deps.json
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\bin\Release\net8.0\PratfallModHook.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\bin\Release\net8.0\PratfallModHook.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\bin\Release\net8.0\0Harmony.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.csproj.AssemblyReference.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.GeneratedMSBuildEditorConfig.editorconfig
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.AssemblyInfoInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.AssemblyInfo.cs
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.csproj.CoreCompileInputs.cache
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\Pratfall.4C2BCA3D.Up2Date
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\refint\PratfallModHook.dll
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\PratfallModHook.pdb
+D:\Steam\steamapps\common\Pratfall\ModLoader\StartupHook\obj\Release\net8.0\ref\PratfallModHook.dll

@@ -1,0 +1,193 @@
+# NeoForge Configuration
+# ======================
+# 自动生成于 2026-05-12
+# 版本: 1.0.0
+
+version: "1.0.0"
+environment: "development"  # development | production | testing
+
+# ─── 路径配置 ───
+paths:
+  workspace: "/data/neoforge"
+  templates: "/data/neoforge/neoforge/templates"
+  output: "/data/neoforge/output"
+  logs: "/data/neoforge/logs"
+  backups: "/data/neoforge/backups"
+  cache: "/data/neoforge/cache"
+
+# ─── Cecil IL 注入配置 ───
+cecil:
+  backup_enabled: true
+  verify_after_inject: true
+  verify_tool: "ikdasm"
+  injection_strategy: "cecil_prepend"
+  delay_frames: 120
+  namespace: "NeoForge"
+  class_name: "ModFeatures"
+
+# ─── 反编译配置 ───
+decompile:
+  preferred_tool: "ikdasm"
+  fallback_tool: "monodis"
+  timeout_seconds: 120
+  max_output_size: 10000000  # 10MB
+  extract_strings: true
+  extract_item_ids: true
+  extract_cc_effects: true
+
+# ─── 流水线配置 ───
+pipeline:
+  max_retries: 3
+  retry_delay_seconds: 1.0
+  timeout_seconds: 600
+  parallel_agents: false
+  max_parallel_agents: 2
+  fail_fast: true
+  log_level: "INFO"
+
+# ─── API 配置 ───
+api:
+  host: "0.0.0.0"
+  port: 8002
+  cors_origins:
+    - "*"
+  workers: 2
+  rate_limit: 100
+
+# ─── 数据库配置 ───
+database:
+  type: "json"
+  path: "/data/neoforge/data"
+  auto_save: true
+  auto_save_interval: 60
+
+# ─── 日志配置 ───
+logging:
+  level: "INFO"
+  format: "json"
+  output: "both"
+  file_path: "/data/neoforge/logs/neoforge.log"
+  max_file_size: 10000000
+  retention_days: 30
+  structured: true
+
+# ─── 引擎配置 ───
+engines:
+  godot4_net:
+    name: "Godot 4 .NET"
+    enabled: true
+    tools:
+      decompiler: "ikdasm"
+      injector: "cecil"
+      runtime: ".NET 8"
+    injection_targets:
+      - class: "LifecycleManager"
+        method: "_Process"
+        strategy: "cecil_prepend"
+        priority: 100
+      - class: "LifecycleManager"
+        method: "_Ready"
+        strategy: "cecil_prepend"
+        priority: 80
+      - class: "Player"
+        method: "_Process"
+        strategy: "cecil_prepend"
+        priority: 60
+    reflection_targets:
+      player:
+        - "LocalPlayer"
+        - "HitPointsComponent"
+        - "DeathComponent"
+        - "InventoryComponent"
+        - "GravityScale"
+        - "Speed"
+        - "JumpVelocity"
+      health:
+        - "HasInfiniteHitPoints"
+        - "CurrentHitPoints"
+        - "MaxHitPoints"
+      death:
+        - "IsDead"
+        - "DeathTimer"
+        - "RespawnTime"
+      inventory:
+        - "Slots"
+        - "HandSlot"
+        - "SetSlot"
+        - "GiveItem"
+
+  unity_il2cpp:
+    name: "Unity IL2CPP"
+    enabled: true
+    tools:
+      decompiler: "il2cpp_dumper"
+      injector: "bepinex"
+      runtime: "Native C++"
+    mod_approaches:
+      - "BepInEx IL2CPP"
+      - "MelonLoader"
+      - "External Memory"
+
+  unity_mono:
+    name: "Unity Mono"
+    enabled: true
+    tools:
+      decompiler: "dnSpy"
+      injector: "harmony"
+      runtime: "Mono"
+
+  ue4:
+    name: "Unreal Engine 4"
+    enabled: true
+    tools:
+      unpacker: "unrealpak"
+      viewer: "fmodel"
+      injector: "native_dll"
+
+  ue5:
+    name: "Unreal Engine 5"
+    enabled: true
+
+  re_engine:
+    name: "RE Engine"
+    enabled: true
+    tools:
+      unpacker: "ree_pak_tool"
+      framework: "reframework"
+
+# ─── 功能模板配置 ───
+features:
+  defaults:
+    - god_mode
+    - super_jump
+    - zero_gravity
+    - triple_speed
+    - unlock_cosmetics
+    - wallhack
+  
+  hotkeys:
+    god_mode: "F2"
+    super_jump: "F3"
+    zero_gravity: "F4"
+    triple_speed: "F5"
+    unlock_cosmetics: "F6"
+    freeze_timer: "F7"
+    wallhack: "F8"
+    item_spawner: "F9"
+    menu: "F1"
+
+# ─── 插件配置 ───
+plugins:
+  directories:
+    - "/data/neoforge/neoforge/plugins"
+    - "/data/neoforge/plugins"
+  auto_discover: true
+  auto_load: false
+  sandbox: true
+
+# ─── 监控配置 ───
+monitoring:
+  enabled: true
+  metrics_interval: 30
+  health_check_interval: 60
+  alert_on_failure: true
